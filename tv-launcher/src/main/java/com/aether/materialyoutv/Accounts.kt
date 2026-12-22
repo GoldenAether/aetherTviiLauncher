@@ -116,6 +116,7 @@ fun AccountsScreen(theme: Theme, done: () -> Unit) {
         Choice("Add Google account") {
             job?.cancel()
             if (BuildConfig.GOOGLE_CLIENT_ID.isEmpty()) message = "This build has no Google client ID yet."
+            else if (BuildConfig.GOOGLE_CLIENT_SECRET.isEmpty()) message = "This build has no Google client secret yet."
             else job = scope.launch {
                 message = "Contacting Google…"
                 runCatching { Accounts.signIn { message = it } }

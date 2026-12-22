@@ -1,6 +1,12 @@
 package com.aether.materialyoutv
 
 import android.content.Context
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.*
+import androidx.activity.compose.BackHandler
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Resources
@@ -64,60 +70,132 @@ fun loadPack(c: Context, pkg: String): IconPack? = runCatching {
     IconPack(res, pkg, map)
 }.getOrNull()
 
-private class Option(val title: String, val value: String, val next: () -> Unit)
+private class Pick(val label: String, val on: Boolean, val preview: @Composable () -> Unit, val set: () -> Unit)
+private class Option(val title: String, val value: String, val picks: List<Pick>)
 
-private fun cycle(title: String, key: String, values: List<String>): Option {
-    val now = Cfg[key, values[0]]
-    return Option(title, now) { Cfg[key] = values[(values.indexOf(now) + 1) % values.size] }
+@Composable
+private fun Preview(key: String, value: String, theme: Theme) {
+    val n = if (value == "Small") 36 else if (value == "Large") 80 else if (value == "Huge") 100 else 56
+    when (key) {
+        "shape" -> Box(Modifier.size(52.dp, 80.dp).clip(if (value == "Slanted") GenericShape { s, _ ->
+            moveTo(s.width * .3f, 0f); lineTo(s.width, 0f); lineTo(s.width * .7f, s.height); lineTo(0f, s.height); close()
+        } else RoundedCornerShape(if (value == "Pill") 26.dp else if (value == "Square") 3.dp else 14.dp)).background(theme.accents[1]))
+        "size" -> Box(Modifier.size(48.dp, n.dp).clip(RoundedCornerShape(10.dp)).background(theme.accents[1]))
+        "iconsize" -> Box(Modifier.size((n * .8f).dp).clip(RoundedCornerShape(50)).background(theme.accents[1]))
+        "clock", "dock" -> Box(Modifier.size(128.dp, 72.dp).clip(RoundedCornerShape(8.dp)).background(Color(0x33FFFFFF))) {
+            if (value != "Hidden") Box(Modifier.align(when (value) {
+                "Left" -> Alignment.CenterStart; "Right" -> Alignment.CenterEnd; "Bottom" -> Alignment.BottomCenter
+                else -> Alignment.Center
+            }).padding(if (value == "Raised") 8.dp else 0.dp).size(if (key == "dock") 110.dp else 44.dp, 20.dp).background(theme.accents[1]))
+        }
+        "style", "icons" -> Row {
+            val colors = if (value == "Brand") listOf(Color(0xFF1ED760), Color.White, Color(0xFF0677FF))
+                else if (value == "Neutral") listOf(Color.DarkGray, Color.Gray, Color.LightGray) else theme.accents
+            colors.forEach { Box(Modifier.size(if (value == "Vibrant") 40.dp else 32.dp).background(it)) }
+        }
+        "clockbg" -> Box(Modifier.size(if (value == "Cookie") 64.dp else 112.dp, 64.dp)
+            .clip(RoundedCornerShape(if (value == "Card") 14.dp else 50.dp))
+            .background(if (value == "Off") Color.Transparent else theme.content), Alignment.Center) {
+            BasicText("12:30", style = TextStyle(if (value == "Off") Color.White else theme.container, 20.sp))
+        }
+        "wall" -> {
+            val image = remember(value) { runCatching { android.graphics.BitmapFactory.decodeFile(value,
+                android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 })?.asImageBitmap() }.getOrNull() }
+            Box(Modifier.size(128.dp, 72.dp).clip(RoundedCornerShape(8.dp)).background(theme.container)) {
+                image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            }
+        }
+        else -> BasicText(if (key == "count") value else "♪", style = TextStyle(theme.content, 44.sp))
+    }
 }
 
 @Composable
 fun SettingsScreen(apps: List<App>, theme: Theme) {
     val c = LocalContext.current
     Cfg.rev
-    val options = mutableListOf(
-        cycle("Card shape", "shape", listOf("Slanted", "Rounded", "Pill", "Square")),
-        cycle("Card height", "size", listOf("Medium", "Large", "Small")),
-        cycle("Icon size", "iconsize", listOf("Medium", "Large", "Huge", "Small")),
-        cycle("Dock position", "dock", listOf("Bottom", "Raised")),
-        cycle("Clock position", "clock", listOf("Right", "Left", "Center", "Hidden")),
-        cycle("Clock background", "clockbg", listOf("Off", "Card", "Pill", "Cookie")),
-        cycle("Color style", "style", listOf("Tonal", "Vibrant", "Neutral")),
-        cycle("Card colors", "icons", listOf("Brand", "Themed")),
-        cycle("Icon pack", "pack", listOf("None") + iconPacks(c).keys),
-        cycle("Wallpaper", "wall", listOf("Default", "None") + wallpapers(c).map { it.path }),
-        cycle("Background music", "music", listOf("Off") + music(c)),
-        cycle("Dock apps", "count", listOf("6", "7", "8", "9", "10")))
-    val favs = pickFavorites(apps)
-    favs.forEachIndexed { i, app ->
-        options += Option("Dock slot ${i + 1}", app.label) {
-            Cfg["slot$i"] = apps[(apps.indexOfFirst { it.id == app.id } + 1) % apps.size].id
-        }
+    var open by remember { mutableStateOf<String?>(null) }
+    var last by remember { mutableIntStateOf(0) }
+    fun option(title: String, key: String, values: List<String>): Option {
+        val now = Cfg[key, values[0]]
+        return Option(title, now.substringAfterLast('/'), values.map { v ->
+            Pick(v.substringAfterLast('/'), v == now, { Preview(key, v, theme) }) { Cfg[key] = v }
+        })
     }
-    options += Option("Reset everything", "") { Cfg.reset() }
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
-    LazyColumn(Modifier.fillMaxSize().background(theme.surface), contentPadding = PaddingValues(120.dp, 27.dp),
+    val options = mutableListOf(
+        option("Card shape", "shape", listOf("Slanted", "Rounded", "Pill", "Square")),
+        option("Card height", "size", listOf("Medium", "Large", "Small")),
+        option("Icon size", "iconsize", listOf("Medium", "Large", "Huge", "Small")),
+        option("Dock position", "dock", listOf("Bottom", "Raised")),
+        option("Clock position", "clock", listOf("Right", "Left", "Center", "Hidden")),
+        option("Clock background", "clockbg", listOf("Off", "Card", "Pill", "Cookie")),
+        option("Color style", "style", listOf("Tonal", "Vibrant", "Neutral")),
+        option("Card colors", "icons", listOf("Brand", "Themed")),
+        option("Icon pack", "pack", listOf("None") + iconPacks(c).keys),
+        option("Wallpaper", "wall", listOf("Default", "None") + wallpapers(c).map { it.path }),
+        option("Background music", "music", listOf("Off") + music(c)),
+        option("Dock apps", "count", listOf("6", "7", "8", "9", "10")))
+    pickFavorites(apps).forEachIndexed { i, app ->
+        options += Option("Dock slot ${i + 1}", app.label, apps.map { a ->
+            Pick(a.label, a.id == app.id, { Image(a.image, null, Modifier.size(112.dp, 72.dp)) }) { Cfg["slot$i"] = a.id }
+        })
+    }
+    if (hidden().isNotEmpty()) options += Option("Hidden apps", "${hidden().size} hidden", hidden().map { id ->
+        val label = runCatching { c.packageManager.getApplicationInfo(id, 0).loadLabel(c.packageManager).toString() }.getOrDefault(id.substringAfterLast('/'))
+        Pick("Show $label", false, {}) { Cfg["hidden"] = (hidden() - id).joinToString(",") }
+    })
+    options += Option("System settings", "Network, display, sound", listOf(Pick("Back", false, {}, {}),
+        Pick("Open", false, {}) { runCatching { c.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS)) } }))
+    options += Option("Reset everything", "", listOf(
+        Pick("Keep my setup", false, {}, {}), Pick("Reset", false, {}) { Cfg.reset() }))
+
+    val current = options.find { it.title == open }
+    val rows = remember { HashMap<Int, FocusRequester>() }
+    val state = rememberLazyListState()
+    LaunchedEffect(open) { if (open == null) { withFrameNanos { }; runCatching { rows[last]?.requestFocus() } } }
+    if (current != null) {
+        BackHandler { open = null }
+        val first = remember { FocusRequester() }
+        val start = current.picks.indexOfFirst { it.on }.coerceAtLeast(0)
+        LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
+        Column(Modifier.fillMaxSize().background(theme.surface).padding(48.dp, 27.dp)) {
+            BasicText(current.title, Modifier.padding(bottom = 16.dp), TextStyle(theme.content, 36.sp))
+            LazyVerticalGrid(GridCells.Fixed(4), state = rememberLazyGridState(start),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(current.picks.size) { i ->
+                    val pick = current.picks[i]
+                    var focused by remember { mutableStateOf(false) }
+                    Column(Modifier.height(160.dp).then(if (i == start) Modifier.focusRequester(first) else Modifier)
+                        .onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(if (focused) 36.dp else 16.dp))
+                        .background(if (focused) theme.container else Color(0x1FFFFFFF))
+                        .clickable { pick.set(); open = null }.padding(8.dp),
+                        Arrangement.Center, Alignment.CenterHorizontally) {
+                        pick.preview()
+                        BasicText((if (pick.on) "✓ " else "") + pick.label, Modifier.padding(top = 8.dp),
+                            TextStyle(theme.content, 17.sp), maxLines = 1)
+                    }
+                }
+            }
+        }
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize().background(theme.surface), state, PaddingValues(120.dp, 27.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)) {
         item { BasicText("Settings", Modifier.padding(8.dp, 16.dp), TextStyle(theme.content, 44.sp)) }
-        item { BasicText("Add wallpapers or music: put files in Pictures, Music or Download on this TV, then pick them below.",
-            Modifier.padding(8.dp, 0.dp, 8.dp, 12.dp), TextStyle(theme.content, 16.sp)) }
+        item { BasicText("To add wallpapers or music, put files in Pictures, Music or Download on this TV.", Modifier.padding(8.dp), TextStyle(theme.content, 16.sp)) }
         items(options.size) { i ->
             var focused by remember { mutableStateOf(false) }
             val o = options[i]
             val ink = if (focused) Color.Black else theme.content
-            val dots = listOf(0xFFAAB4FF, 0xFFFF9EDB, 0xFFFFB494, 0xFF8FE3A0, 0xFFFFD75E)
-            Row(Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+            Row(Modifier.fillMaxWidth().focusRequester(rows.getOrPut(i) { FocusRequester() })
                 .onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(if (focused) 32.dp else 8.dp))
                 .background(if (focused) theme.content else Color(0x1FFFFFFF))
-                .clickable(onClick = o.next).padding(18.dp, 10.dp)) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).background(Color(dots[i % 5])), Alignment.Center) {
-                    BasicText(o.title.take(1), style = TextStyle(Color.Black, 20.sp))
-                }
-                Column(Modifier.padding(start = 16.dp)) {
+                .clickable { last = i; open = o.title }.padding(24.dp, 10.dp),
+                Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Column {
                     BasicText(o.title, style = TextStyle(ink, 21.sp))
-                    BasicText(o.value.substringAfterLast('/'), style = TextStyle(ink.copy(alpha = .7f), 16.sp))
+                    BasicText(o.value, style = TextStyle(ink.copy(alpha = .7f), 16.sp))
                 }
+                BasicText("›", style = TextStyle(ink, 30.sp))
             }
         }
     }
@@ -146,6 +224,7 @@ fun ContextMenu(app: App, theme: Theme) {
             val n = Cfg["count", "6"].toInt()
             if (n < 10) { Cfg["slot$n"] = app.id; Cfg["count"] = "${n + 1}" } else Cfg["slot9"] = app.id
         },
+        "Hide" to { Cfg["hidden"] = (hidden() + app.id).joinToString(",") },
         "App info" to { system(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS); Unit },
         "Uninstall" to { system(Intent.ACTION_DELETE); Unit })
     Box(Modifier.fillMaxSize().background(Color(0xAA000000)), Alignment.Center) {

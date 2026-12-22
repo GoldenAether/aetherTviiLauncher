@@ -126,7 +126,7 @@ fun Launcher(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit
 @Composable
 private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit, open: (App) -> Unit) {
     Cfg.rev
-    if (Cfg["setup", ""] != "done") { SetupScreen(theme); return }
+    if (Cfg["setup", ""] != "done") { SetupScreen(apps, theme); return }
     if (screen == Screen.Settings) { SettingsScreen(apps, theme); return }
     if (screen == Screen.Accounts) { AccountsScreen(theme) { go(Screen.Home) }; return }
     if (screen == Screen.Player) { PlayerScreen(theme); return }

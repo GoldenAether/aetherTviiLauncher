@@ -38,7 +38,7 @@ private fun feather(src: Bitmap): Bitmap {
     val paint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
     val w = b.width.toFloat(); val h = b.height.toFloat()
     for ((x, y) in listOf(w to 0f, 0f to h)) {
-        paint.shader = LinearGradient(0f, 0f, x, y, intArrayOf(0, -1, -1, 0), floatArrayOf(0f, .18f, .82f, 1f), Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, 0f, x, y, intArrayOf(0, -1, -1, 0), floatArrayOf(0f, .04f, .96f, 1f), Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paint)
     }
     return b
@@ -47,12 +47,18 @@ class Theme(val container: Color, val content: Color, val surface: Color, val ac
 
 private val favorites = listOf("Spotify", "YouTube", "Prime Video", "Hulu", "Disney+", "Tubi")
 
+// Installed, but not shown by Amazon's own app list.
+private val alwaysHidden = setOf("com.amazon.minitv.android.app",
+    "com.amazon.tv.launcher", "com.amazon.firehomestarter", "com.amazon.ftv.profilepicker", "com.amazon.tv.oobe")
+
+fun hidden() = Cfg["hidden", ""].split(",").filter { it.isNotEmpty() }.toSet()
+
 fun loadApps(c: Context): List<App> {
     val pm = c.packageManager
     val pack = Cfg["pack","None"].takeIf { it != "None" }?.let { p -> iconPacks(c)[p]?.let { loadPack(c, it) } }
     val themed = Cfg["icons","Brand"] == "Themed"
     val theme = loadTheme(c)
-    return inputs(c, theme) + listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
+    return (inputs(c, theme) + listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
         .flatMap { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0) }
         .distinctBy { it.activityInfo.packageName }
         .filter { it.activityInfo.packageName != c.packageName }
@@ -81,7 +87,7 @@ fun loadApps(c: Context): List<App> {
             App(label, intent, image.apply { setHasMipMap(true) }.asImageBitmap(),
                 if (themed) listOf(theme.accents[Math.floorMod(a.packageName.hashCode(), 3)]) else useArt?.colors ?: colors, useArt, tinted, a.packageName)
         }
-        .sortedBy { it.label.lowercase() }
+        ).filter { it.id !in alwaysHidden && it.id !in hidden() }.sortedBy { it.label.lowercase() }
 }
 
 fun pickFavorites(apps: List<App>): List<App> {
@@ -134,6 +140,11 @@ private fun inputs(c: Context, theme: Theme): List<App> = runCatching {
             canvas.drawText(label.take(11), 224f, 290f, paint)
             val uri = android.media.tv.TvContract.buildChannelUriForPassthroughInput(input.id)
             val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Other apps (Tubi) also claim this link, so hand it to the TV's own system app.
+            val system = c.packageManager.queryIntentActivities(intent, 0)
+                .filter { it.activityInfo.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 }
+                .maxByOrNull { listOf("com.amazon.tv.inputpreference.service", "com.amazon.tv.livetv").indexOf(it.activityInfo.packageName) }?.activityInfo
+            if (system != null) intent.setClassName(system.packageName, system.name) else intent.setPackage("none")
             App(label, intent, bmp.asImageBitmap(), listOf(theme.container), null, false, "input:${input.id}")
         }.sortedBy { it.label }
 }.getOrDefault(emptyList())

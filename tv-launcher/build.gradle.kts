@@ -10,10 +10,10 @@ android {
         applicationId = "com.aether.materialyoutv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.9"
+        versionCode = 12
+        versionName = "0.12"
         for (k in listOf("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"))
-            buildConfigField("String", k, "\"${System.getenv(k) ?: ""}\"")
+            buildConfigField("String", k, "\"${System.getenv(k).orEmpty().ifEmpty { if (k == "GOOGLE_CLIENT_ID") "332847940444-t13b9vkjbqvuavvnq18h7j96iapp6v5t.apps.googleusercontent.com" else "" }}\"")
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

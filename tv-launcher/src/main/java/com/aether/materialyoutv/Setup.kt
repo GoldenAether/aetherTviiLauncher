@@ -2,6 +2,7 @@ package com.aether.materialyoutv
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -20,18 +21,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.*
 
-private class Preset(val name: String, val about: String, val corner: Int, val values: Map<String, String>)
-
-private fun preset(name: String, about: String, corner: Int, shape: String, icons: String, style: String,
-                   clock: String, clockbg: String) = Preset(name, about, corner,
-    mapOf("shape" to shape, "icons" to icons, "style" to style, "clock" to clock, "clockbg" to clockbg))
-
-private val presets = listOf(
-    preset("Classic", "Slanted, brand colors", 8, "Slanted", "Brand", "Tonal", "Right", "Off"),
-    preset("Material", "Rounded and themed", 14, "Rounded", "Themed", "Tonal", "Right", "Card"),
-    preset("Bubbly", "Pills and a cookie clock", 24, "Pill", "Themed", "Vibrant", "Center", "Cookie"),
-    preset("Calm", "Square and muted", 4, "Square", "Themed", "Neutral", "Left", "Off"))
-
 @Composable
 private fun Tile(theme: Theme, modifier: Modifier, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
     var focused by remember { mutableStateOf(false) }
@@ -44,7 +33,7 @@ private fun Tile(theme: Theme, modifier: Modifier, onClick: () -> Unit, content:
 }
 
 @Composable
-fun SetupScreen(theme: Theme) {
+fun SetupScreen(apps: List<App>, theme: Theme) {
     var step by remember { mutableIntStateOf(0) }
     var name by remember { mutableStateOf(Accounts.name) }
     val first = remember { FocusRequester() }
@@ -52,7 +41,7 @@ fun SetupScreen(theme: Theme) {
     LaunchedEffect(step) { withFrameNanos { }; runCatching { first.requestFocus() } }
     Column(Modifier.fillMaxSize().background(theme.surface).padding(48.dp),
         Arrangement.Center, Alignment.CenterHorizontally) {
-        BasicText(if (step == 0) "Hi! What's your name?" else "Pick a look", style = TextStyle(theme.content, 40.sp))
+        BasicText(if (step == 0) "Hi! What's your name?" else "Pick your favorite apps", style = TextStyle(theme.content, 40.sp))
         Spacer(Modifier.height(32.dp))
         if (step == 0) {
             var typing by remember { mutableStateOf(false) }
@@ -68,23 +57,28 @@ fun SetupScreen(theme: Theme) {
                 keyboardActions = KeyboardActions(onDone = { step = 1 }))
             Spacer(Modifier.height(24.dp))
             Tile(theme, Modifier.width(220.dp), { step = 1 }) { BasicText("Next", style = TextStyle(it, 24.sp)) }
-        } else Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            presets.forEachIndexed { i, p ->
-                Tile(theme, Modifier.weight(1f).height(240.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier), {
-                    Accounts.rename(name.trim().ifEmpty { "Aether" })
-                    p.values.forEach { (k, v) -> Cfg[k] = v }
-                    Cfg["setup"] = "done"
-                }) { ink ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            repeat(4) { n ->
-                                Box(Modifier.size(28.dp, 72.dp).clip(RoundedCornerShape(p.corner.dp))
-                                    .background(theme.accents[n % 3]))
-                            }
+        } else {
+            val need = minOf(6, apps.size)
+            var chosen by remember { mutableStateOf(listOf<String>()) }
+            BasicText("${chosen.size} of $need picked", style = TextStyle(theme.content, 20.sp))
+            LazyVerticalGrid(GridCells.Fixed(5), Modifier.padding(top = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(apps.size) { i ->
+                    val app = apps[i]
+                    val n = chosen.indexOf(app.id)
+                    Tile(theme, Modifier.height(130.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier), {
+                        chosen = if (n >= 0) chosen - app.id else chosen + app.id
+                        if (chosen.size == need) {
+                            Accounts.rename(name.trim().ifEmpty { "Aether" })
+                            chosen.forEachIndexed { slot, id -> Cfg["slot$slot"] = id }
+                            Cfg["count"] = "6"
+                            Cfg["setup"] = "done"
                         }
-                        Spacer(Modifier.height(20.dp))
-                        BasicText(p.name, style = TextStyle(ink, 24.sp))
-                        BasicText(p.about, style = TextStyle(ink.copy(alpha = .7f), 14.sp))
+                    }) { ink ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Image(app.image, null, Modifier.size(96.dp, 54.dp))
+                            BasicText((if (n >= 0) "${n + 1}. " else "") + app.label, style = TextStyle(ink, 15.sp), maxLines = 1)
+                        }
                     }
                 }
             }
