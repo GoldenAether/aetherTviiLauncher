@@ -83,7 +83,7 @@ fun loadApps(c: Context): List<App> {
                 val fg = if (tinted && d is AdaptiveIconDrawable) d.foreground else d
                 fg.toBitmap(320, 320)
             } ?: if (solid) feather(bmp) else bmp
-            val useArt = art.takeIf { pack == null }
+            val useArt = art.takeIf { custom == null }
             App(label, intent, image.apply { setHasMipMap(true) }.asImageBitmap(),
                 if (themed) listOf(theme.accents[Math.floorMod(a.packageName.hashCode(), 3)]) else useArt?.colors ?: colors, useArt, tinted, a.packageName)
         }

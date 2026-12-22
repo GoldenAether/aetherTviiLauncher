@@ -46,9 +46,12 @@ class IconPack(private val res: Resources, private val pkg: String, private val 
     // Fire TV package names often differ from phone ones, so fall back to the app's name.
     fun icon(app: String, activity: String, label: String): Drawable? {
         val clean = label.lowercase().filter { it.isLetterOrDigit() }
-        val name = map["$app/$activity"] ?: map[app] ?: map[clean] ?: return null
-        val id = res.getIdentifier(name, "drawable", pkg)
-        return if (id == 0) null else runCatching { res.getDrawable(id, null) }.getOrNull()
+        val matched = map["$app/$activity"] ?: map[app] ?: map[clean]
+        // Fire TV's Prime Video has its own package and label, so ask Lawnicons for its drawable directly.
+        val prime = "amazon_prime_video".takeIf { app == "com.amazon.firebat" || "primevideo" in clean }
+        val id = listOfNotNull(matched, prime).map { res.getIdentifier(it, "drawable", pkg) }
+            .firstOrNull { it != 0 } ?: return null
+        return runCatching { res.getDrawable(id, null) }.getOrNull()
     }
 }
 

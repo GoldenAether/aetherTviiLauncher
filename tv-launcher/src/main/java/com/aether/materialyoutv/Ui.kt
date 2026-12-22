@@ -105,6 +105,7 @@ private fun Logo(app: App, tint: Color) {
     val z = when (Cfg["iconsize","Medium"]) { "Small" -> 0.8f; "Large" -> 1.25f; "Huge" -> 1.5f; else -> 1f }
     val art = app.art
     if (art != null) Image(painterResource(art.logo), app.label, Modifier.requiredSize((art.w * z).dp, (art.h * z).dp),
+        colorFilter = if (Cfg["icons", "Brand"] == "Themed" && art.logo != R.drawable.youtube) ColorFilter.tint(Color.White) else null,
         contentScale = ContentScale.Fit)
     else Image(app.image, app.label, Modifier.requiredSize(((if (app.tinted) 124 else 112) * z).dp, ((if (app.tinted) 124 else 84) * z).dp), contentScale = ContentScale.Fit,
         colorFilter = if (app.tinted) ColorFilter.tint(Color.White) else null)
