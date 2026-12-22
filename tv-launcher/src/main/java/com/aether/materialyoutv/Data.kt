@@ -59,7 +59,8 @@ fun loadApps(c: Context): List<App> {
         .map { info ->
             val a = info.activityInfo
             val banner = a.loadBanner(pm) ?: a.applicationInfo.loadBanner(pm)
-            val bmp = banner?.toBitmap(240, 135) ?: info.loadIcon(pm).toBitmap(128, 128)
+            val bmp = banner?.toBitmap(480, 270) ?: (runCatching { pm.getResourcesForApplication(a.packageName).getDrawableForDensity(info.iconResource, 640, null) }.getOrNull()
+                ?: info.loadIcon(pm)).toBitmap(256, 256)
             val solid = android.graphics.Color.alpha(bmp.getPixel(2, 2)) > 250
             val dark = Palette.from(bmp).generate().getDarkVibrantColor(0xFF333333.toInt())
             // top right first, bottom left last
@@ -74,10 +75,10 @@ fun loadApps(c: Context): List<App> {
             val tinted = custom != null && themed
             val image = custom?.let { d ->
                 val fg = if (tinted && d is AdaptiveIconDrawable) d.foreground else d
-                fg.toBitmap(160, 160)
+                fg.toBitmap(320, 320)
             } ?: if (solid) feather(bmp) else bmp
             val useArt = art.takeIf { pack == null }
-            App(label, intent, image.asImageBitmap(),
+            App(label, intent, image.apply { setHasMipMap(true) }.asImageBitmap(),
                 if (themed) listOf(theme.accents[Math.floorMod(a.packageName.hashCode(), 3)]) else useArt?.colors ?: colors, useArt, tinted, a.packageName)
         }
         .sortedBy { it.label.lowercase() }
@@ -97,7 +98,7 @@ fun wallpapers(c: Context): List<File> = c.getExternalFilesDir(null).let { own -
 
 /** Material-style tonal roles: the wallpaper gives the hue, L* gives the tone. */
 fun loadTheme(c: Context): Theme {
-    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565; inSampleSize = if ((File(Cfg["wall",""]).length()) > 3_000_000) 2 else 1 }
+    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inSampleSize = if ((File(Cfg["wall",""]).length()) > 3_000_000) 2 else 1 }
     val name = Cfg["wall","Default"]
     val bmp = if (name == "None") null else wallpapers(c).find { it.path == name }
         ?.let { BitmapFactory.decodeFile(it.path, opts) }

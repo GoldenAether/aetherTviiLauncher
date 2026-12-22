@@ -10,10 +10,12 @@ android {
         applicationId = "com.aether.materialyoutv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 6
+        versionName = "0.6"
+        for (k in listOf("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"))
+            buildConfigField("String", k, "\"${System.getenv(k) ?: ""}\"")
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

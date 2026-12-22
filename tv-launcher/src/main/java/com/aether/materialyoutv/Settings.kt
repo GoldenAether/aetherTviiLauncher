@@ -81,6 +81,7 @@ fun SettingsScreen(apps: List<App>, theme: Theme) {
         cycle("Icon size", "iconsize", listOf("Medium", "Large", "Huge", "Small")),
         cycle("Dock position", "dock", listOf("Bottom", "Raised")),
         cycle("Clock position", "clock", listOf("Right", "Left", "Center", "Hidden")),
+        cycle("Clock background", "clockbg", listOf("Off", "Card", "Pill", "Cookie")),
         cycle("Color style", "style", listOf("Tonal", "Vibrant", "Neutral")),
         cycle("Card colors", "icons", listOf("Brand", "Themed")),
         cycle("Icon pack", "pack", listOf("None") + iconPacks(c).keys),

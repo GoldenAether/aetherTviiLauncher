@@ -11,6 +11,8 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -100,13 +102,14 @@ private fun Logo(app: App, tint: Color) {
 }
 
 @Composable
-private fun RoundButton(icon: Int, theme: Theme, modifier: Modifier, inner: Int, onClick: () -> Unit) {
+private fun RoundButton(icon: Int, theme: Theme, modifier: Modifier, inner: Int, photo: ImageBitmap? = null, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val size by animateDpAsState(if (focused) 86.dp else 75.dp, spring(0.55f), label = "size")
     Box(modifier.size(75.dp).onFocusChanged { focused = it.isFocused }
         .clickable(remember { MutableInteractionSource() }, null, onClick = onClick), Alignment.Center) {
         Box(Modifier.requiredSize(size).drawBehind { drawCircle(theme.container) }, Alignment.Center) {
-            Image(painterResource(icon), null, Modifier.size(inner.dp))
+            if (photo == null) Image(painterResource(icon), null, Modifier.size(inner.dp))
+            else Image(photo, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
         }
     }
 }
@@ -124,16 +127,7 @@ fun Launcher(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit
 private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit, open: (App) -> Unit) {
     Cfg.rev
     if (screen == Screen.Settings) { SettingsScreen(apps, theme); return }
-    if (screen == Screen.Accounts) {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.requestFocus() }
-        Box(Modifier.fillMaxSize().background(theme.container).focusRequester(focus).focusable(), Alignment.Center) {
-            val accounts = screen == Screen.Accounts
-            BasicText(if (accounts) "Accounts\ncoming soon" else "Settings and\nCustomization\ncoming soon",
-                style = text(theme.content, 64, if (accounts) nunito else inter).copy(lineHeight = 77.sp))
-        }
-        return
-    }
+    if (screen == Screen.Accounts) { AccountsScreen(theme) { go(Screen.Home) }; return }
     val drawer = screen == Screen.Apps
     val pitch = 135
     val high = when (Cfg["size","Medium"]) { "Small" -> 175; "Large" -> 260; else -> 219 }
@@ -153,10 +147,9 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF5B7095), Color(0xFFD89A55), Color(0xFF2A2018))))) {
         theme.wallpaper?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x66000000), .3f to Color.Transparent, .5f to Color(0x22000000), 1f to Color(0x99000000))))
         if (!drawer) {
-            RoundButton(R.drawable.avatar, theme, Modifier.offset(10.dp, 10.dp), 75) { go(Screen.Accounts) }
-            BasicText("Aether", Modifier.offset(101.dp, 31.dp), style = text(theme.content, 24).copy(shadow = shade))
+            RoundButton(R.drawable.ic_person, theme, Modifier.offset(10.dp, 10.dp), 48, Accounts.photo()) { go(Screen.Accounts) }
+            BasicText(Accounts.name, Modifier.offset(101.dp, 31.dp), style = text(theme.content, 24).copy(shadow = shade))
             RoundButton(R.drawable.gear, theme, Modifier.offset(875.dp, 10.dp), 48) { go(Screen.Settings) }
             if (clock != "Hidden") Clock(theme, Modifier.align(when (clock) {
                 "Left" -> Alignment.TopStart; "Center" -> Alignment.TopCenter; else -> Alignment.TopEnd
@@ -213,9 +206,32 @@ private fun CardRow(list: List<App>, theme: Theme, h: Int, rest: Int, side: Int,
 @Composable
 private fun Clock(theme: Theme, modifier: Modifier, align: Alignment.Horizontal) {
     val now by produceState(Date()) { while (true) { value = Date(); delay(1000) } }
-    Column(modifier.offset(y = 138.dp), horizontalAlignment = align) {
-        BasicText(SimpleDateFormat("MMMM d, yyyy", Locale.US).format(now), style = text(theme.content, 24).copy(shadow = shade))
-        BasicText(SimpleDateFormat("h:mma", Locale.US).format(now), Modifier.offset(y = (-6).dp),
-            style = text(theme.content, 100).copy(shadow = shade))
+    fun fmt(p: String) = SimpleDateFormat(p, Locale.US).format(now)
+    val style = Cfg["clockbg", "Off"]
+    val ink = if (style == "Off") theme.content else theme.container
+    if (style == "Cookie") {
+        // Scalloped shape with stacked digits, like the Google clock widget.
+        Box(modifier.offset(y = 88.dp).size(220.dp).drawBehind {
+            val path = Path()
+            for (n in 0..360) {
+                val t = Math.toRadians(n.toDouble())
+                val r = size.minDimension / 2 * (0.95 + 0.05 * kotlin.math.cos(12 * t))
+                val x = center.x + (r * kotlin.math.cos(t)).toFloat()
+                val y = center.y + (r * kotlin.math.sin(t)).toFloat()
+                if (n == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(path, theme.content)
+        }, Alignment.Center) {
+            BasicText(fmt("hh") + "\n" + fmt("mm"), style = text(ink, 76).copy(lineHeight = 74.sp))
+        }
+        return
+    }
+    Column(modifier.offset(y = if (style == "Off") 138.dp else 120.dp).drawBehind {
+        if (style != "Off") drawRoundRect(theme.content,
+            cornerRadius = CornerRadius(if (style == "Pill") size.height / 2 else 32.dp.toPx()))
+    }.padding(horizontal = if (style == "Off") 0.dp else 28.dp, vertical = if (style == "Off") 0.dp else 10.dp),
+        horizontalAlignment = align) {
+        BasicText(fmt("MMMM d, yyyy"), style = text(ink, 24))
+        BasicText(fmt("h:mma"), Modifier.offset(y = (-6).dp), style = text(ink, 100))
     }
 }

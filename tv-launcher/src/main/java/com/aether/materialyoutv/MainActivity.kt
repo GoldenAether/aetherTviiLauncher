@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Cfg.prefs = getSharedPreferences("cfg", MODE_PRIVATE)
+        Accounts.init(applicationContext)
         if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != 0)
             requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 1)
         setContent {
