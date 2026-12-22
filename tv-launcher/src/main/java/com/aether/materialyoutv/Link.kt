@@ -2,6 +2,9 @@ package com.aether.materialyoutv
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toBitmap
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.media.session.MediaSessionManager
@@ -70,17 +73,33 @@ object Link {
             val h = line(); if (h.isEmpty()) break
             if (h.startsWith("content-length:", true)) length = h.substringAfter(':').trim().toInt()
         }
-        fun reply(code: Int, body: String) {
-            val bytes = body.toByteArray()
+        fun send(code: Int, type: String, bytes: ByteArray) {
             socket.getOutputStream().apply {
-                write("HTTP/1.1 $code OK\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                write("HTTP/1.1 $code OK\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray())
                 write(bytes); flush()
             }
         }
+        fun reply(code: Int, body: String) = send(code, "text/plain; charset=utf-8", body.toByteArray())
         if (Cfg["link", "Off"] != "On") return reply(403, "off")
+        // The page and font hold nothing private, so they load before the code is typed.
+        if (uri.path == "/") return send(200, "text/html; charset=utf-8", c.assets.open("remote.html").use { it.readBytes() })
+        if (uri.path == "/font") return send(200, "font/ttf", c.resources.openRawResource(R.font.nunito).use { it.readBytes() })
         if (uri.getQueryParameter("pin") != pin(c)) { Thread.sleep(1000); return reply(401, "code") }
         val value = uri.getQueryParameter("v") ?: ""
         when (uri.path) {
+            "/icon" -> {
+                val pm = c.packageManager
+                val d = runCatching { pm.getApplicationBanner(value) ?: pm.getApplicationIcon(value) }.getOrNull() ?: return reply(404, "no")
+                val wide = d.intrinsicWidth > d.intrinsicHeight
+                val out = java.io.ByteArrayOutputStream()
+                d.toBitmap(if (wide) 320 else 192, if (wide) 180 else 192).compress(Bitmap.CompressFormat.PNG, 100, out)
+                send(200, "image/png", out.toByteArray())
+            }
+            "/wall" -> {
+                val own = wallpapers(c).find { it.path == Cfg["wall", ""] }
+                val bytes = own?.readBytes() ?: runCatching { c.assets.open("wallpaper.jpg").use { it.readBytes() } }.getOrNull()
+                if (bytes == null || Cfg["wall", ""] == "None") reply(404, "no") else send(200, "image/jpeg", bytes)
+            }
             "/state" -> reply(200, state(c))
             "/file" -> {
                 val name = File(value).name
@@ -114,17 +133,32 @@ object Link {
             .getActiveSessions(android.content.ComponentName(c, MediaListener::class.java))
     }.getOrDefault(emptyList())
 
+    private var cached: Pair<Int, JSONArray>? = null
+    private fun colors(c: Context): JSONArray {
+        cached?.takeIf { it.first == Cfg.rev }?.let { return it.second }
+        val t = loadTheme(c)
+        val list = JSONArray()
+        (listOf(t.container, t.content, t.surface) + t.accents).forEach { list.put(String.format("#%06X", it.toArgb() and 0xFFFFFF)) }
+        cached = Cfg.rev to list
+        return list
+    }
+
     private fun state(c: Context): String {
         val m = sessions(c).firstOrNull()?.metadata
         val pm = c.packageManager
         val apps = JSONArray()
-        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER), 0)
+        listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
+            .flatMap { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0) }
+            .distinctBy { it.activityInfo.packageName }
+            .filter { it.activityInfo.packageName !in hidden() && it.activityInfo.packageName != c.packageName }
+            .sortedBy { it.loadLabel(pm).toString().lowercase() }
             .forEach { apps.put(JSONObject().put("id", it.activityInfo.packageName).put("label", it.loadLabel(pm).toString())) }
         val set = JSONObject()
         settings.forEach { (k, v) -> set.put(k, JSONObject().put("now", Cfg[k, v.substringBefore(',')]).put("all", v)) }
         return JSONObject().put("title", m?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE) ?: "")
             .put("artist", m?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST) ?: "")
-            .put("apps", apps).put("settings", set).toString()
+            .put("apps", apps).put("settings", set).put("name", Accounts.name).put("wall", Cfg["wall", ""])
+            .put("colors", colors(c)).toString()
     }
 
     private fun command(c: Context, name: String, v: String, k: String?) {
@@ -139,7 +173,7 @@ object Link {
             }
             "home" -> c.startActivity(Intent(c, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "text" -> LinkKeyboard.current?.currentInputConnection?.commitText(v, 1)
-            "open" -> c.packageManager.getLeanbackLaunchIntentForPackage(v)?.let { openApp(c, it) }
+            "open" -> (c.packageManager.getLeanbackLaunchIntentForPackage(v) ?: c.packageManager.getLaunchIntentForPackage(v))?.let { openApp(c, it) }
             "volume" -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                 if (v == "up") AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
             "media" -> sessions(c).firstOrNull()?.let {
