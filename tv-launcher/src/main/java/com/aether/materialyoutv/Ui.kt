@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import java.util.Locale
 @OptIn(ExperimentalTextApi::class)
 private fun bold(id: Int) = FontFamily(Font(id, FontWeight.Bold,
     variationSettings = FontVariation.Settings(FontVariation.weight(700))))
+private val shade = Shadow(Color(0xCC000000), Offset(0f, 2f), 12f)
 private val nunito = bold(R.font.nunito)
 private val inter = bold(R.font.inter)
 private fun text(color: Color, size: Int, font: FontFamily = nunito) = TextStyle(color = color,
@@ -89,11 +91,12 @@ private fun Card(pitch: Int, high: Int, colors: List<Color>, first: Boolean, las
 
 @Composable
 private fun Logo(app: App, tint: Color) {
+    val z = when (Cfg["iconsize","Medium"]) { "Small" -> 0.8f; "Large" -> 1.25f; "Huge" -> 1.5f; else -> 1f }
     val art = app.art
-    if (art != null) Image(painterResource(art.logo), app.label, Modifier.size(art.w.dp, art.h.dp),
+    if (art != null) Image(painterResource(art.logo), app.label, Modifier.requiredSize((art.w * z).dp, (art.h * z).dp),
         contentScale = ContentScale.Fit)
-    else Image(app.image, app.label, Modifier.size(if (app.tinted) 84.dp else 118.dp, 84.dp), contentScale = ContentScale.Fit,
-        colorFilter = if (app.tinted) ColorFilter.tint(tint) else null)
+    else Image(app.image, app.label, Modifier.requiredSize(((if (app.tinted) 124 else 112) * z).dp, ((if (app.tinted) 124 else 84) * z).dp), contentScale = ContentScale.Fit,
+        colorFilter = if (app.tinted) ColorFilter.tint(Color.White) else null)
 }
 
 @Composable
@@ -132,7 +135,7 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
         return
     }
     val drawer = screen == Screen.Apps
-    val pitch = when (Cfg["size","Medium"]) { "Small" -> 110; "Large" -> 168; else -> 135 }
+    val pitch = 135
     val high = when (Cfg["size","Medium"]) { "Small" -> 175; "Large" -> 260; else -> 219 }
     val clock = Cfg["clock","Right"]
     val favs = remember(apps) { pickFavorites(apps) }
@@ -150,9 +153,10 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF5B7095), Color(0xFFD89A55), Color(0xFF2A2018))))) {
         theme.wallpaper?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x66000000), .3f to Color.Transparent, .5f to Color(0x22000000), 1f to Color(0x99000000))))
         if (!drawer) {
             RoundButton(R.drawable.avatar, theme, Modifier.offset(10.dp, 10.dp), 75) { go(Screen.Accounts) }
-            BasicText("Aether", Modifier.offset(101.dp, 31.dp), style = text(theme.content, 24))
+            BasicText("Aether", Modifier.offset(101.dp, 31.dp), style = text(theme.content, 24).copy(shadow = shade))
             RoundButton(R.drawable.gear, theme, Modifier.offset(875.dp, 10.dp), 48) { go(Screen.Settings) }
             if (clock != "Hidden") Clock(theme, Modifier.align(when (clock) {
                 "Left" -> Alignment.TopStart; "Center" -> Alignment.TopCenter; else -> Alignment.TopEnd
@@ -160,35 +164,48 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
         } else {
             Box(Modifier.fillMaxSize().drawBehind {
                 val d = 1.dp.toPx()
-                drawRoundRect(theme.container, Offset(0f, high.coerceAtMost(219) * d), size.copy(height = size.height - high.coerceAtMost(219) * d), CornerRadius(28 * d))
+                drawRoundRect(theme.surface, Offset(0f, high.coerceAtMost(219) * d), size.copy(height = size.height - high.coerceAtMost(219) * d), CornerRadius(28 * d))
                 drawPath(rounded(listOf(Offset(842 * d, 0f), Offset(size.width, 0f),
-                    Offset(size.width, 270 * d), Offset(797 * d, 270 * d)), 28 * d), theme.container)
+                    Offset(size.width, 270 * d), Offset(797 * d, 270 * d)), 28 * d), theme.surface)
             })
         }
         val h = if (drawer) high.coerceAtMost(219) else high
         val grow = if (drawer) 0 else 1
-        LazyRow(Modifier.offset(y = dockTop.coerceAtLeast(0.dp) - 70.dp).fillMaxWidth().height((h + 70).dp),
-            contentPadding = PaddingValues(start = 4.dp, end = 30.dp)) {
-            itemsIndexed(favs) { i, app ->
-                Card(pitch, h, app.colors, i == 0, false, 70, 24 * grow, 61 * grow, 0,
-                    if (i == 0) Modifier.focusRequester(dockFocus) else Modifier, { open(app) }) { Logo(app, theme.content) }
-            }
-            item {
-                Card(pitch, h, listOf(theme.container), false, true, 70, 24 * grow, 61 * grow, 0,
-                    Modifier.focusRequester(allFocus), { go(if (drawer) Screen.Home else Screen.Apps) }) {
-                    Image(painterResource(R.drawable.apps), "All apps", Modifier.size(104.dp),
-                        colorFilter = ColorFilter.tint(theme.content))
-                }
+        val y = dockTop.coerceAtLeast(0.dp) - 70.dp
+        CardRow(favs, theme, h, 70, 24 * grow, 61 * grow, 0, dockFocus, false, open,
+            Modifier.offset(y = y).width(if (favs.size > 6) 842.dp else 960.dp).height((h + 70).dp))
+        // Pinned to the right edge, outside the scrolling row.
+        Box(Modifier.offset(814.dp, y).width(135.dp).height((h + 70).dp)) {
+            Card(pitch, h, listOf(if (drawer) theme.surface else theme.container), false, true, 70, 24 * grow, 61 * grow, 0,
+                Modifier.focusRequester(allFocus), { go(if (drawer) Screen.Home else Screen.Apps) }) {
+                Image(painterResource(R.drawable.apps), "All apps", Modifier.size(104.dp), colorFilter = ColorFilter.tint(theme.content))
             }
         }
-        if (drawer) {
-            LazyRow(Modifier.offset(y = (h + 13).dp).fillMaxWidth().height((h + 76).dp),
-                contentPadding = PaddingValues(start = 4.dp, end = 30.dp)) {
-                itemsIndexed(apps) { i, app ->
-                    Card(pitch, h, app.colors, i == 0, i == apps.lastIndex, 38, 20, 25, 26,
-                        if (i == 0) Modifier.focusRequester(drawerFocus) else Modifier, { open(app) }) { Logo(app, theme.content) }
-                }
-            }
+        if (drawer) CardRow(apps, theme, h, 38, 20, 25, 26, drawerFocus, true, open,
+            Modifier.offset(y = (h + 13).dp).fillMaxWidth().height((h + 76).dp))
+    }
+}
+
+@Composable
+private fun CardRow(list: List<App>, theme: Theme, h: Int, rest: Int, side: Int, up: Int, down: Int,
+                    first: FocusRequester, ends: Boolean, open: (App) -> Unit, modifier: Modifier) {
+    val state = rememberLazyListState()
+    var has by remember { mutableStateOf(false) }
+    val refs = remember(list.size) { List(list.size) { FocusRequester() } }
+    LaunchedEffect(Remote.jump) {
+        if (has && Remote.jump != 0 && list.isNotEmpty()) {
+            val t = if (Remote.jump > 0) list.lastIndex else 0
+            state.scrollToItem(t); withFrameNanos { }
+            runCatching { refs[t].requestFocus() }
+        }
+        if (has) Remote.jump = 0
+    }
+    LazyRow(modifier.onFocusChanged { has = it.hasFocus }, state,
+        PaddingValues(start = 4.dp, end = if (ends) 30.dp else if (list.size > 6) 28.dp else 146.dp)) {
+        itemsIndexed(list) { i, app ->
+            Card(135, h, app.colors, i == 0, ends && i == list.lastIndex, rest, side, up, down,
+                Modifier.focusRequester(refs[i]).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                    .onFocusChanged { if (it.isFocused) Remote.app = app }, { open(app) }) { Logo(app, theme.content) }
         }
     }
 }
@@ -197,8 +214,8 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
 private fun Clock(theme: Theme, modifier: Modifier, align: Alignment.Horizontal) {
     val now by produceState(Date()) { while (true) { value = Date(); delay(1000) } }
     Column(modifier.offset(y = 138.dp), horizontalAlignment = align) {
-        BasicText(SimpleDateFormat("MMMM d, yyyy", Locale.US).format(now), style = text(theme.content, 24))
+        BasicText(SimpleDateFormat("MMMM d, yyyy", Locale.US).format(now), style = text(theme.content, 24).copy(shadow = shade))
         BasicText(SimpleDateFormat("h:mma", Locale.US).format(now), Modifier.offset(y = (-6).dp),
-            style = text(theme.content, 100))
+            style = text(theme.content, 100).copy(shadow = shade))
     }
 }

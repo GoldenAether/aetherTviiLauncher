@@ -18,19 +18,53 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Cfg.prefs = getSharedPreferences("cfg", MODE_PRIVATE)
+        if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != 0)
+            requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 1)
         setContent {
             // Reload on resume so installs and a new wallpaper show up.
             val data by produceState<Pair<List<App>, Theme>?>(null, resumes, Cfg.rev) {
+                playMusicIfChanged()
                 value = withContext(Dispatchers.IO) { loadApps(this@MainActivity) to loadTheme(this@MainActivity) }
             }
-            BackHandler { screen = Screen.Home }
+            BackHandler { if (Remote.menu != null) Remote.menu = null else screen = Screen.Home }
             data?.let { (apps, theme) ->
                 Launcher(apps, theme, screen, { screen = it }) { runCatching { startActivity(it.intent) } }
+                Remote.menu?.let { ContextMenu(it, theme) }
             }
         }
     }
 
-    override fun onResume() { super.onResume(); resumes++ }
+    private var playing = "Off"
+    private fun playMusicIfChanged() { if (Cfg["music", "Off"] != playing) { playing = Cfg["music", "Off"]; playMusic() } }
+    private var player: android.media.MediaPlayer? = null
+
+    override fun onResume() {
+        super.onResume(); resumes++
+        playMusic()
+    }
+
+    override fun onPause() { player?.release(); player = null; super.onPause() }
+
+    private fun playMusic() {
+        player?.release(); player = null
+        val path = Cfg["music", "Off"]
+        if (path != "Off") player = runCatching {
+            android.media.MediaPlayer().apply { setDataSource(path); isLooping = true; prepare(); start() }
+        }.getOrNull()
+    }
+
+    override fun dispatchKeyEvent(e: android.view.KeyEvent): Boolean {
+        val action: () -> Unit = when (e.keyCode) {
+            android.view.KeyEvent.KEYCODE_CHANNEL_UP, android.view.KeyEvent.KEYCODE_PAGE_UP -> ({ screen = Screen.Apps })
+            android.view.KeyEvent.KEYCODE_CHANNEL_DOWN, android.view.KeyEvent.KEYCODE_PAGE_DOWN -> ({ screen = Screen.Home })
+            android.view.KeyEvent.KEYCODE_MENU -> ({ if (screen == Screen.Home || screen == Screen.Apps) Remote.menu = Remote.app })
+            android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> ({ Remote.jump = -1 })
+            android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> ({ Remote.jump = 1 })
+            else -> return super.dispatchKeyEvent(e)
+        }
+        if (e.action == android.view.KeyEvent.ACTION_DOWN && e.repeatCount == 0) action()
+        return true
+    }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); screen = Screen.Home }
 }

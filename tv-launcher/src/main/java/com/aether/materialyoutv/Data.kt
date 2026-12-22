@@ -43,7 +43,7 @@ private fun feather(src: Bitmap): Bitmap {
     }
     return b
 }
-class Theme(val container: Color, val content: Color, val wallpaper: ImageBitmap?)
+class Theme(val container: Color, val content: Color, val surface: Color, val accents: List<Color>, val wallpaper: ImageBitmap?)
 
 private val favorites = listOf("Spotify", "YouTube", "Prime Video", "Hulu", "Disney+", "Tubi")
 
@@ -78,7 +78,7 @@ fun loadApps(c: Context): List<App> {
             } ?: if (solid) feather(bmp) else bmp
             val useArt = art.takeIf { pack == null }
             App(label, intent, image.asImageBitmap(),
-                if (themed) listOf(theme.container) else useArt?.colors ?: colors, useArt, tinted, a.packageName)
+                if (themed) listOf(theme.accents[Math.floorMod(a.packageName.hashCode(), 3)]) else useArt?.colors ?: colors, useArt, tinted, a.packageName)
         }
         .sortedBy { it.label.lowercase() }
 }
@@ -88,24 +88,26 @@ fun pickFavorites(apps: List<App>): List<App> {
     val named = favorites.mapNotNull { n -> apps.find { id(it.label).startsWith(id(n)) } }
     val auto = named + apps.filter { it !in named }
     val n = Cfg["count","6"].toInt()
-    return (0 until n).mapNotNull { i -> apps.find { it.id == Cfg["slot$i",""] } ?: auto.getOrNull(i) }
+    return (0 until n.coerceAtLeast(6)).mapNotNull { i -> apps.find { it.id == Cfg["slot$i",""] } ?: auto.getOrNull(i) }
 }
 
-fun wallpapers(c: Context): List<File> = c.getExternalFilesDir(null)?.listFiles()
-    ?.filter { it.extension.lowercase() in listOf("jpg", "jpeg", "png") }?.sortedBy { it.name } ?: emptyList()
+fun wallpapers(c: Context): List<File> = c.getExternalFilesDir(null).let { own -> listOfNotNull(own, *listOf("Pictures", "Download", "DCIM").map { File("/sdcard", it) }.toTypedArray()) }
+    .flatMap { it.listFiles()?.toList() ?: emptyList() }
+    .filter { it.extension.lowercase() in listOf("jpg", "jpeg", "png") }
 
 /** Material-style tonal roles: the wallpaper gives the hue, L* gives the tone. */
 fun loadTheme(c: Context): Theme {
-    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565; inSampleSize = if ((File(Cfg["wall",""]).length()) > 3_000_000) 2 else 1 }
     val name = Cfg["wall","Default"]
-    val bmp = if (name == "None") null else wallpapers(c).find { it.name == name }
+    val bmp = if (name == "None") null else wallpapers(c).find { it.path == name }
         ?.let { BitmapFactory.decodeFile(it.path, opts) }
         ?: runCatching { c.assets.open("wallpaper.jpg").use { BitmapFactory.decodeStream(it, null, opts) } }.getOrNull()
     val seed = bmp?.let { Palette.from(it).generate().getVibrantColor(0xFF9A5220.toInt()) } ?: 0xFF9A5220.toInt()
     val lab = DoubleArray(3)
     ColorUtils.colorToLAB(seed, lab)
-    val hue = kotlin.math.atan2(lab[2], lab[1])
+    val base = kotlin.math.atan2(lab[2], lab[1])
     val chroma = when (Cfg["style","Tonal"]) { "Vibrant" -> 64.0; "Neutral" -> 10.0; else -> 42.0 }
-    fun tone(l: Double, ch: Double) = Color(ColorUtils.LABToColor(l, ch * kotlin.math.cos(hue), ch * kotlin.math.sin(hue)))
-    return Theme(tone(30.0, chroma), tone(90.0, chroma * 0.4), bmp?.asImageBitmap())
+    fun tone(l: Double, ch: Double, hue: Double = base) = Color(ColorUtils.LABToColor(l, ch * kotlin.math.cos(hue), ch * kotlin.math.sin(hue)))
+    return Theme(tone(35.0, chroma), tone(94.0, 8.0), tone(12.0, 8.0),
+        listOf(tone(38.0, chroma), tone(52.0, chroma * 0.5, base + 0.6), tone(32.0, chroma, base - 1.4)), bmp?.asImageBitmap())
 }
