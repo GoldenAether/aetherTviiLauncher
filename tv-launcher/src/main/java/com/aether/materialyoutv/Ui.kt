@@ -76,8 +76,8 @@ private fun Card(pitch: Int, high: Int, colors: List<Color>, first: Boolean, las
             val g = side * d * f
             val top = (rest - up * f) * d
             val bottom = (rest + high + down * f) * d
-            val left = (if (first) -4 * d else 0f) - g + gap
-            val right = (if (last) size.width + 11 * d else size.width) + g - gap
+            val left = (if (first) -4 * d else 0f) - (if (first) 0f else g) + gap
+            val right = (if (last) size.width + 11 * d else size.width) + (if (last) 0f else g) - gap
             val path = rounded(listOf(
                 Offset(left + if (first) 0f else k, top),
                 Offset(right + if (last) 0f else k, top),
@@ -128,6 +128,7 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
     Cfg.rev
     if (screen == Screen.Settings) { SettingsScreen(apps, theme); return }
     if (screen == Screen.Accounts) { AccountsScreen(theme) { go(Screen.Home) }; return }
+    if (screen == Screen.Player) { PlayerScreen(theme); return }
     val drawer = screen == Screen.Apps
     val pitch = 135
     val high = when (Cfg["size","Medium"]) { "Small" -> 175; "Large" -> 260; else -> 219 }
@@ -150,6 +151,7 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
         if (!drawer) {
             RoundButton(R.drawable.ic_person, theme, Modifier.offset(10.dp, 10.dp), 48, Accounts.photo()) { go(Screen.Accounts) }
             BasicText(Accounts.name, Modifier.offset(101.dp, 31.dp), style = text(theme.content, 24).copy(shadow = shade))
+            NowPlayingPill(theme, Modifier.align(Alignment.TopCenter).padding(top = 18.dp)) { go(Screen.Player) }
             RoundButton(R.drawable.gear, theme, Modifier.offset(875.dp, 10.dp), 48) { go(Screen.Settings) }
             if (clock != "Hidden") Clock(theme, Modifier.align(when (clock) {
                 "Left" -> Alignment.TopStart; "Center" -> Alignment.TopCenter; else -> Alignment.TopEnd
@@ -166,10 +168,10 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
         val grow = if (drawer) 0 else 1
         val y = dockTop.coerceAtLeast(0.dp) - 70.dp
         CardRow(favs, theme, h, 70, 24 * grow, 61 * grow, 0, dockFocus, false, open,
-            Modifier.offset(y = y).width(if (favs.size > 6) 842.dp else 960.dp).height((h + 70).dp))
+            Modifier.offset(y = y).fillMaxWidth().height((h + 70).dp))
         // Pinned to the right edge, outside the scrolling row.
-        Box(Modifier.offset(814.dp, y).width(135.dp).height((h + 70).dp)) {
-            Card(pitch, h, listOf(if (drawer) theme.surface else theme.container), false, true, 70, 24 * grow, 61 * grow, 0,
+        Box(Modifier.zIndex(if (favs.size > 6) 1f else -1f).offset(814.dp, y).width(135.dp).height((h + 70).dp)) {
+            Card(pitch, h, listOf(theme.surface), false, true, 70, 24 * grow, 61 * grow, 0,
                 Modifier.focusRequester(allFocus), { go(if (drawer) Screen.Home else Screen.Apps) }) {
                 Image(painterResource(R.drawable.apps), "All apps", Modifier.size(104.dp), colorFilter = ColorFilter.tint(theme.content))
             }
@@ -184,6 +186,9 @@ private fun CardRow(list: List<App>, theme: Theme, h: Int, rest: Int, side: Int,
                     first: FocusRequester, ends: Boolean, open: (App) -> Unit, modifier: Modifier) {
     val state = rememberLazyListState()
     var has by remember { mutableStateOf(false) }
+    var at by remember { mutableIntStateOf(0) }
+    val themed = Cfg["icons", "Brand"] == "Themed"
+    LaunchedEffect(at) { if (!ends && list.size > 6 && at > 5) state.animateScrollToItem(at - 5) }
     val refs = remember(list.size) { List(list.size) { FocusRequester() } }
     LaunchedEffect(Remote.jump) {
         if (has && Remote.jump != 0 && list.isNotEmpty()) {
@@ -194,11 +199,11 @@ private fun CardRow(list: List<App>, theme: Theme, h: Int, rest: Int, side: Int,
         if (has) Remote.jump = 0
     }
     LazyRow(modifier.onFocusChanged { has = it.hasFocus }, state,
-        PaddingValues(start = 4.dp, end = if (ends) 30.dp else if (list.size > 6) 28.dp else 146.dp)) {
+        PaddingValues(start = 4.dp, end = if (ends) 30.dp else 146.dp)) {
         itemsIndexed(list) { i, app ->
-            Card(135, h, app.colors, i == 0, ends && i == list.lastIndex, rest, side, up, down,
+            Card(135, h, if (themed) listOf(theme.accents[i % 3]) else app.colors, i == 0, ends && i == list.lastIndex, rest, side, up, down,
                 Modifier.focusRequester(refs[i]).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
-                    .onFocusChanged { if (it.isFocused) Remote.app = app }, { open(app) }) { Logo(app, theme.content) }
+                    .onFocusChanged { if (it.isFocused) { Remote.app = app; at = i } }, { open(app) }) { Logo(app, theme.content) }
         }
     }
 }

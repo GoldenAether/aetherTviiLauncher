@@ -9,7 +9,7 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-enum class Screen { Home, Apps, Accounts, Settings }
+enum class Screen { Home, Apps, Accounts, Settings, Player }
 
 class MainActivity : ComponentActivity() {
     private var screen by mutableStateOf(Screen.Home)
@@ -48,7 +48,8 @@ class MainActivity : ComponentActivity() {
     private fun playMusic() {
         player?.release(); player = null
         val path = Cfg["music", "Off"]
-        if (path != "Off") player = runCatching {
+        // Stay quiet if another app is already playing.
+        if (path != "Off" && !getSystemService(android.media.AudioManager::class.java).isMusicActive) player = runCatching {
             android.media.MediaPlayer().apply { setDataSource(path); isLooping = true; prepare(); start() }
         }.getOrNull()
     }

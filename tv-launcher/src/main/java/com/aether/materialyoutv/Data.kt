@@ -110,5 +110,5 @@ fun loadTheme(c: Context): Theme {
     val chroma = when (Cfg["style","Tonal"]) { "Vibrant" -> 64.0; "Neutral" -> 10.0; else -> 42.0 }
     fun tone(l: Double, ch: Double, hue: Double = base) = Color(ColorUtils.LABToColor(l, ch * kotlin.math.cos(hue), ch * kotlin.math.sin(hue)))
     return Theme(tone(35.0, chroma), tone(94.0, 8.0), tone(12.0, 8.0),
-        listOf(tone(38.0, chroma), tone(52.0, chroma * 0.5, base + 0.6), tone(32.0, chroma, base - 1.4)), bmp?.asImageBitmap())
+        listOf(tone(36.0, chroma), tone(60.0, chroma), tone(48.0, chroma)), bmp?.asImageBitmap())
 }
