@@ -1,0 +1,20 @@
+name: Build IPA
+on:
+  workflow_dispatch:
+  push:
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+jobs:
+  ipa:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          APP=Payload/TVRemote.app
+          mkdir -p $APP
+          xcrun -sdk iphoneos swiftc -parse-as-library -target arm64-apple-ios17.0 ios/App.swift -o $APP/TVRemote
+          cp ios/Info.plist $APP/
+          zip -r TVRemote.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tv-remote-ipa
+          path: TVRemote.ipa
