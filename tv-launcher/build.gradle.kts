@@ -10,8 +10,8 @@ android {
         applicationId = "com.aether.materialyoutv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7"
+        versionCode = 9
+        versionName = "0.9"
         for (k in listOf("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"))
             buildConfigField("String", k, "\"${System.getenv(k) ?: ""}\"")
     }

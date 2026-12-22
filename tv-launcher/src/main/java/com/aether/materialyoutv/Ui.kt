@@ -126,6 +126,7 @@ fun Launcher(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit
 @Composable
 private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit, open: (App) -> Unit) {
     Cfg.rev
+    if (Cfg["setup", ""] != "done") { SetupScreen(theme); return }
     if (screen == Screen.Settings) { SettingsScreen(apps, theme); return }
     if (screen == Screen.Accounts) { AccountsScreen(theme) { go(Screen.Home) }; return }
     if (screen == Screen.Player) { PlayerScreen(theme); return }
@@ -167,15 +168,15 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
         val h = if (drawer) high.coerceAtMost(219) else high
         val grow = if (drawer) 0 else 1
         val y = dockTop.coerceAtLeast(0.dp) - 70.dp
-        CardRow(favs, theme, h, 70, 24 * grow, 61 * grow, 0, dockFocus, false, open,
-            Modifier.offset(y = y).fillMaxWidth().height((h + 70).dp))
         // Pinned to the right edge, outside the scrolling row.
-        Box(Modifier.zIndex(if (favs.size > 6) 1f else -1f).offset(814.dp, y).width(135.dp).height((h + 70).dp)) {
+        Box(Modifier.zIndex(if (favs.size > 6) 1f else 0f).offset(814.dp, y).width(135.dp).height((h + 70).dp)) {
             Card(pitch, h, listOf(theme.surface), false, true, 70, 24 * grow, 61 * grow, 0,
                 Modifier.focusRequester(allFocus), { go(if (drawer) Screen.Home else Screen.Apps) }) {
                 Image(painterResource(R.drawable.apps), "All apps", Modifier.size(104.dp), colorFilter = ColorFilter.tint(theme.content))
             }
         }
+        CardRow(favs, theme, h, 70, 24 * grow, 61 * grow, 0, dockFocus, false, open,
+            Modifier.offset(y = y).fillMaxWidth().height((h + 70).dp))
         if (drawer) CardRow(apps, theme, h, 38, 20, 25, 26, drawerFocus, true, open,
             Modifier.offset(y = (h + 13).dp).fillMaxWidth().height((h + 76).dp))
     }

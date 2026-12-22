@@ -52,7 +52,7 @@ fun loadApps(c: Context): List<App> {
     val pack = Cfg["pack","None"].takeIf { it != "None" }?.let { p -> iconPacks(c)[p]?.let { loadPack(c, it) } }
     val themed = Cfg["icons","Brand"] == "Themed"
     val theme = loadTheme(c)
-    return listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
+    return inputs(c, theme) + listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
         .flatMap { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0) }
         .distinctBy { it.activityInfo.packageName }
         .filter { it.activityInfo.packageName != c.packageName }
@@ -87,7 +87,7 @@ fun loadApps(c: Context): List<App> {
 fun pickFavorites(apps: List<App>): List<App> {
     fun id(s: String) = s.lowercase().filter { it.isLetter() }
     val named = favorites.mapNotNull { n -> apps.find { id(it.label).startsWith(id(n)) } }
-    val auto = named + apps.filter { it !in named }
+    val auto = named + apps.filter { it !in named && !it.id.startsWith("input:") }
     val n = Cfg["count","6"].toInt()
     return (0 until n.coerceAtLeast(6)).mapNotNull { i -> apps.find { it.id == Cfg["slot$i",""] } ?: auto.getOrNull(i) }
 }
@@ -112,3 +112,28 @@ fun loadTheme(c: Context): Theme {
     return Theme(tone(35.0, chroma), tone(94.0, 8.0), tone(12.0, 8.0),
         listOf(tone(36.0, chroma), tone(60.0, chroma), tone(48.0, chroma)), bmp?.asImageBitmap())
 }
+
+/** HDMI and other wired sources, shown as apps so they can sit in the drawer or dock. */
+private fun inputs(c: Context, theme: Theme): List<App> = runCatching {
+    c.getSystemService(android.media.tv.TvInputManager::class.java).tvInputList
+        .filter { it.isPassthroughInput }
+        .map { input ->
+            val label = input.loadLabel(c).toString()
+            val bmp = Bitmap.createBitmap(448, 336, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = -1; style = Paint.Style.STROKE; strokeWidth = 18f; strokeJoin = Paint.Join.ROUND
+            }
+            val port = android.graphics.Path().apply {
+                moveTo(104f, 60f); lineTo(344f, 60f); lineTo(344f, 130f); lineTo(296f, 180f)
+                lineTo(152f, 180f); lineTo(104f, 130f); close()
+            }
+            canvas.drawPath(port, paint)
+            paint.style = Paint.Style.FILL; paint.textSize = 72f; paint.textAlign = Paint.Align.CENTER
+            paint.isFakeBoldText = true
+            canvas.drawText(label.take(11), 224f, 290f, paint)
+            val uri = android.media.tv.TvContract.buildChannelUriForPassthroughInput(input.id)
+            val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            App(label, intent, bmp.asImageBitmap(), listOf(theme.container), null, false, "input:${input.id}")
+        }.sortedBy { it.label }
+}.getOrDefault(emptyList())

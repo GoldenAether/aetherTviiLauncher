@@ -28,7 +28,8 @@ object Accounts {
     fun init(c: Context) { app = c; use(current) }
     val current get() = store.getString("current", "guest")!!
     val ids get() = listOf("guest") + store.all.keys.filter { it.startsWith("name_") }.map { it.removePrefix("name_") }
-    fun nameOf(id: String) = store.getString("name_$id", "Aether")!!
+    fun nameOf(id: String) = store.getString(if (id == "guest") "guestname" else "name_$id", "Aether")!!
+    fun rename(n: String) { store.edit().putString(if (current == "guest") "guestname" else "name_$current", n).apply() }
     val name get() = nameOf(current)
     fun photo() = File(app.filesDir, "$current.jpg").takeIf { it.exists() }
         ?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
