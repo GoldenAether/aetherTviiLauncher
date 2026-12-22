@@ -122,8 +122,8 @@ fun loadTheme(c: Context): Theme {
 /** HDMI and other wired sources, shown as apps so they can sit in the drawer or dock. */
 private fun inputs(c: Context, theme: Theme): List<App> = runCatching {
     c.getSystemService(android.media.tv.TvInputManager::class.java).tvInputList
-        .filter { it.isPassthroughInput }
-        .map { input ->
+        .filter { it.isPassthroughInput && it.parentId == null }
+        .mapNotNull { input ->
             val label = input.loadLabel(c).toString()
             val bmp = Bitmap.createBitmap(448, 336, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
@@ -138,13 +138,19 @@ private fun inputs(c: Context, theme: Theme): List<App> = runCatching {
             paint.style = Paint.Style.FILL; paint.textSize = 72f; paint.textAlign = Paint.Align.CENTER
             paint.isFakeBoldText = true
             canvas.drawText(label.take(11), 224f, 290f, paint)
-            val uri = android.media.tv.TvContract.buildChannelUriForPassthroughInput(input.id)
-            val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            // Other apps (Tubi) also claim this link, so hand it to the TV's own system app.
-            val system = c.packageManager.queryIntentActivities(intent, 0)
-                .filter { it.activityInfo.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 }
-                .maxByOrNull { listOf("com.amazon.tv.inputpreference.service", "com.amazon.tv.livetv").indexOf(it.activityInfo.packageName) }?.activityInfo
-            if (system != null) intent.setClassName(system.packageName, system.name) else intent.setPackage("none")
+            // Amazon's switch service takes its own port numbers, not the hardware ones.
+            val hdmi = Regex("hdmi\\s*(\\d)", RegexOption.IGNORE_CASE).let { it.find(label) ?: it.find(input.id) }
+            val type = when (hdmi?.groupValues?.get(1)) {
+                "1" -> 2; "2" -> 3; "3" -> 4; "4" -> 10
+                else -> if (input.type == android.media.tv.TvInputInfo.TYPE_COMPOSITE) 11 else return@mapNotNull null
+            }
+            val service = "com.amazon.tv.inputpreference.service"
+            val intent = Intent().setClassName(service, "$service.KaminoInputSwitchService")
+                .putExtra("tifId", input.id).putExtra("inputType", type)
             App(label, intent, bmp.asImageBitmap(), listOf(theme.container), null, false, "input:${input.id}")
         }.sortedBy { it.label }
 }.getOrDefault(emptyList())
+
+fun openApp(c: Context, intent: Intent) {
+    runCatching { if (intent.hasExtra("inputType")) c.startService(intent) else c.startActivity(intent) }
+}

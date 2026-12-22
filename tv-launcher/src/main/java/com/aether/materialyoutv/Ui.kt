@@ -62,7 +62,10 @@ private fun rounded(p: List<Offset>, r: Float) = Path().apply {
  */
 @Composable
 private fun Card(pitch: Int, high: Int, colors: List<Color>, first: Boolean, last: Boolean, rest: Int, side: Int, up: Int, down: Int,
-                 modifier: Modifier, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+                 modifier: Modifier, onClick: () -> Unit,
+                 squeezeLeft: Boolean = false, squeezeRight: Boolean = false, content: @Composable BoxScope.() -> Unit) {
+    val sl by animateFloatAsState(if (squeezeLeft) 1f else 0f, spring(0.6f, 450f), label = "left")
+    val sr by animateFloatAsState(if (squeezeRight) 1f else 0f, spring(0.6f, 450f), label = "right")
     var focused by remember { mutableStateOf(false) }
     val f by animateFloatAsState(if (focused) 1f else 0f, spring(0.6f, 450f), label = "focus")
     Box(modifier.zIndex(if (focused) 1f else 0f).width(pitch.dp).fillMaxHeight()
@@ -76,8 +79,8 @@ private fun Card(pitch: Int, high: Int, colors: List<Color>, first: Boolean, las
             val g = side * d * f
             val top = (rest - up * f) * d
             val bottom = (rest + high + down * f) * d
-            val left = (if (first) -4 * d else 0f) - (if (first) 0f else g) + gap
-            val right = (if (last) size.width + 11 * d else size.width) + (if (last) 0f else g) - gap
+            val left = (if (first) -4 * d else 0f) - (if (first) 0f else g) + gap + sl * side * d
+            val right = (if (last) size.width + 11 * d else size.width) + (if (last) 0f else g) - gap - sr * side * d
             val path = rounded(listOf(
                 Offset(left + if (first) 0f else k, top),
                 Offset(right + if (last) 0f else k, top),
@@ -86,7 +89,7 @@ private fun Card(pitch: Int, high: Int, colors: List<Color>, first: Boolean, las
             else drawPath(path, Brush.linearGradient(colors, Offset(right, top), Offset(left, bottom)))
         }) {
         // Logo stays centered in the card as it grows.
-        Box(Modifier.offset(x = 14.dp, y = (rest + (down - up) * f / 2).dp).width(pitch.dp).height(high.dp),
+        Box(Modifier.offset(x = (14 + (sl - sr) * side / 2).dp, y = (rest + (down - up) * f / 2).dp).width(pitch.dp).height(high.dp),
             Alignment.Center, content = content)
     }
 }
@@ -135,6 +138,8 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
     val high = when (Cfg["size","Medium"]) { "Small" -> 175; "Large" -> 260; else -> 219 }
     val clock = Cfg["clock","Right"]
     val favs = remember(apps) { pickFavorites(apps) }
+    val dockAt = remember { mutableIntStateOf(-1) }
+    val drawerAt = remember { mutableIntStateOf(-1) }
     val dockFocus = remember { FocusRequester() }
     val drawerFocus = remember { FocusRequester() }
     val allFocus = remember { FocusRequester() }
@@ -169,22 +174,25 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
         val grow = if (drawer) 0 else 1
         val y = dockTop.coerceAtLeast(0.dp) - 70.dp
         // Pinned to the right edge, outside the scrolling row.
-        Box(Modifier.zIndex(if (favs.size > 6) 1f else 0f).offset(814.dp, y).width(135.dp).height((h + 70).dp)) {
+        Box(Modifier.zIndex(if (favs.size > 6 || dockAt.intValue == favs.size) 1f else 0f).offset(814.dp, y).width(135.dp).height((h + 70).dp)) {
             Card(pitch, h, listOf(theme.surface), false, true, 70, 24 * grow, 61 * grow, 0,
-                Modifier.focusRequester(allFocus), { go(if (drawer) Screen.Home else Screen.Apps) }) {
+                Modifier.focusRequester(allFocus).onFocusChanged {
+                    if (it.isFocused) dockAt.intValue = favs.size else if (dockAt.intValue == favs.size) dockAt.intValue = -1
+                }, { go(if (drawer) Screen.Home else Screen.Apps) }, squeezeLeft = dockAt.intValue == favs.size - 1) {
                 Image(painterResource(R.drawable.apps), "All apps", Modifier.size(104.dp), colorFilter = ColorFilter.tint(theme.content))
             }
         }
         CardRow(favs, theme, h, 70, 24 * grow, 61 * grow, 0, dockFocus, false, open,
-            Modifier.offset(y = y).fillMaxWidth().height((h + 70).dp))
+            Modifier.offset(y = y).fillMaxWidth().height((h + 70).dp), dockAt)
         if (drawer) CardRow(apps, theme, h, 38, 20, 25, 26, drawerFocus, true, open,
-            Modifier.offset(y = (h + 13).dp).fillMaxWidth().height((h + 76).dp))
+            Modifier.offset(y = (h + 13).dp).fillMaxWidth().height((h + 76).dp), drawerAt)
     }
 }
 
 @Composable
 private fun CardRow(list: List<App>, theme: Theme, h: Int, rest: Int, side: Int, up: Int, down: Int,
-                    first: FocusRequester, ends: Boolean, open: (App) -> Unit, modifier: Modifier) {
+                    first: FocusRequester, ends: Boolean, open: (App) -> Unit, modifier: Modifier,
+                    focus: MutableIntState) {
     val state = rememberLazyListState()
     var has by remember { mutableStateOf(false) }
     var at by remember { mutableIntStateOf(0) }
@@ -204,7 +212,10 @@ private fun CardRow(list: List<App>, theme: Theme, h: Int, rest: Int, side: Int,
         itemsIndexed(list) { i, app ->
             Card(135, h, if (themed) listOf(theme.accents[i % 3]) else app.colors, i == 0, ends && i == list.lastIndex, rest, side, up, down,
                 Modifier.focusRequester(refs[i]).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
-                    .onFocusChanged { if (it.isFocused) { Remote.app = app; at = i } }, { open(app) }) { Logo(app, theme.content) }
+                    .onFocusChanged { if (it.isFocused) { Remote.app = app; at = i; focus.intValue = i }
+                    else if (focus.intValue == i) focus.intValue = -1 }, { open(app) },
+                squeezeLeft = focus.intValue >= 0 && focus.intValue == i - 1,
+                squeezeRight = focus.intValue == i + 1) { Logo(app, theme.content) }
         }
     }
 }

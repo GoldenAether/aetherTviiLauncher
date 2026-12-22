@@ -219,7 +219,7 @@ fun ContextMenu(app: App, theme: Theme) {
     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
     fun system(action: String) = runCatching { c.startActivity(Intent(action, android.net.Uri.parse("package:${app.id}"))) }
     val items = listOf<Pair<String, () -> Unit>>(
-        "Open" to { runCatching { c.startActivity(app.intent) }; Unit },
+        "Open" to { openApp(c, app.intent) },
         "Add to dock" to {
             val n = Cfg["count", "6"].toInt()
             if (n < 10) { Cfg["slot$n"] = app.id; Cfg["count"] = "${n + 1}" } else Cfg["slot9"] = app.id

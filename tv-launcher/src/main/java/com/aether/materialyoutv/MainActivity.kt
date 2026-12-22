@@ -28,7 +28,7 @@ class MainActivity : ComponentActivity() {
             }
             BackHandler { if (Remote.menu != null) Remote.menu = null else screen = Screen.Home }
             data?.let { (apps, theme) ->
-                Launcher(apps, theme, screen, { screen = it }) { runCatching { startActivity(it.intent) } }
+                Launcher(apps, theme, screen, { screen = it }) { openApp(this@MainActivity, it.intent) }
                 Remote.menu?.let { ContextMenu(it, theme) }
             }
         }

@@ -4,127 +4,105 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.*
-import org.json.JSONObject
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
-/** Each account keeps its own launcher settings. Only the name and picture are saved, no tokens. */
+/** A small copy of a picture, so large photos don't fill the TV's memory. */
+private fun thumbnail(path: String): ImageBitmap? = runCatching {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, o)
+    o.inSampleSize = (minOf(o.outWidth, o.outHeight) / 256).coerceAtLeast(1)
+    o.inJustDecodeBounds = false
+    BitmapFactory.decodeFile(path, o)?.asImageBitmap()
+}.getOrNull()
+
+/** The one local profile: a name and a picture. */
 object Accounts {
     private lateinit var app: Context
     private val store get() = app.getSharedPreferences("accounts", Context.MODE_PRIVATE)
-    fun init(c: Context) { app = c; use(current) }
-    val current get() = store.getString("current", "guest")!!
-    val ids get() = listOf("guest") + store.all.keys.filter { it.startsWith("name_") }.map { it.removePrefix("name_") }
-    fun nameOf(id: String) = store.getString(if (id == "guest") "guestname" else "name_$id", "Aether")!!
-    fun rename(n: String) { store.edit().putString(if (current == "guest") "guestname" else "name_$current", n).apply() }
-    val name get() = nameOf(current)
-    fun photo() = File(app.filesDir, "$current.jpg").takeIf { it.exists() }
-        ?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
+    private var cache: Pair<String, ImageBitmap?>? = null
 
-    fun use(id: String) {
-        store.edit().putString("current", id).apply()
-        Cfg.prefs = app.getSharedPreferences(if (id == "guest") "cfg" else "cfg_$id", Context.MODE_PRIVATE)
-        Cfg.rev++
-    }
-
-    fun remove(id: String) {
-        store.edit().remove("name_$id").apply()
-        File(app.filesDir, "$id.jpg").delete()
-        use("guest")
-    }
-
-    private fun post(url: String, vararg form: Pair<String, String>): JSONObject {
-        val con = URL(url).openConnection() as HttpURLConnection
-        con.doOutput = true
-        con.outputStream.use { out ->
-            out.write(form.joinToString("&") { it.first + "=" + java.net.URLEncoder.encode(it.second, "UTF-8") }.toByteArray())
-        }
-        val stream = if (con.responseCode < 400) con.inputStream else con.errorStream
-        return JSONObject(stream.bufferedReader().use { it.readText() })
-    }
-
-    /** Google's sign-in flow for TVs: show a code, then wait for approval on a phone. */
-    suspend fun signIn(show: (String) -> Unit) = withContext(Dispatchers.IO) {
-        val id = BuildConfig.GOOGLE_CLIENT_ID
-        val d = post("https://oauth2.googleapis.com/device/code", "client_id" to id, "scope" to "openid email profile")
-        val code = d.getString("user_code")
-        show("On your phone, open\n${d.getString("verification_url")}\nand enter  $code")
-        var wait = d.optLong("interval", 5)
-        val end = System.currentTimeMillis() + d.getLong("expires_in") * 1000
-        while (System.currentTimeMillis() < end) {
-            delay(wait * 1000)
-            val t = post("https://oauth2.googleapis.com/token", "client_id" to id,
-                "client_secret" to BuildConfig.GOOGLE_CLIENT_SECRET, "device_code" to d.getString("device_code"),
-                "grant_type" to "urn:ietf:params:oauth:grant-type:device_code")
-            if (t.has("id_token")) {
-                val body = android.util.Base64.decode(t.getString("id_token").split(".")[1], android.util.Base64.URL_SAFE)
-                val user = JSONObject(String(body))
-                val sub = user.getString("sub")
-                runCatching { URL(user.getString("picture")).openStream().use { i -> File(app.filesDir, "$sub.jpg").outputStream().use { i.copyTo(it) } } }
-                store.edit().putString("name_$sub", user.optString("given_name", user.optString("name", "Google user"))).apply()
-                return@withContext sub
-            }
-            when (t.optString("error")) {
-                "authorization_pending" -> {}
-                "slow_down" -> wait += 5
-                else -> error(t.optString("error", "Sign-in failed"))
-            }
-        }
-        error("The code expired")
+    fun init(c: Context) { app = c; Cfg.prefs = c.getSharedPreferences("cfg", Context.MODE_PRIVATE) }
+    val name get() = store.getString("guestname", "Aether")!!
+    fun rename(n: String) { store.edit().putString("guestname", n).apply(); Cfg.rev++ }
+    val picture get() = store.getString("photo", "")!!
+    fun setPicture(path: String) { store.edit().putString("photo", path).apply(); cache = null; Cfg.rev++ }
+    fun photo(): ImageBitmap? = picture.takeIf { it.isNotEmpty() }?.let { path ->
+        (cache?.takeIf { it.first == path } ?: (path to thumbnail(path)).also { cache = it }).second
     }
 }
 
 @Composable
 fun AccountsScreen(theme: Theme, done: () -> Unit) {
-    var message by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    var job by remember { mutableStateOf<Job?>(null) }
-    val first = remember { FocusRequester() }
+    val c = LocalContext.current
     Cfg.rev
+    var name by remember { mutableStateOf(Accounts.name) }
+    var typing by remember { mutableStateOf(false) }
+    val first = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    val pictures = remember { listOf("") + wallpapers(c).map { it.path } }
+    fun save() { Accounts.rename(name.trim().ifEmpty { "Aether" }) }
     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
 
-    @Composable
-    fun Choice(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-        var focused by remember { mutableStateOf(false) }
-        BasicText(label, modifier.width(480.dp).onFocusChanged { focused = it.isFocused }
-            .clip(RoundedCornerShape(if (focused) 32.dp else 14.dp))
-            .background(if (focused) theme.content else Color(0x22FFFFFF))
-            .clickable(onClick = onClick).padding(24.dp, 12.dp),
-            TextStyle(if (focused) Color.Black else theme.content, 22.sp))
-    }
-
-    Column(Modifier.fillMaxSize().background(theme.surface).verticalScroll(rememberScrollState()).padding(48.dp),
-        Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-        BasicText("Who's watching?", style = TextStyle(theme.content, 40.sp))
-        Accounts.ids.forEachIndexed { i, id ->
-            Choice(Accounts.nameOf(id) + if (id == Accounts.current) "  ✓" else "",
-                if (i == 0) Modifier.focusRequester(first) else Modifier) { job?.cancel(); Accounts.use(id); done() }
-        }
-        Choice("Add Google account") {
-            job?.cancel()
-            if (BuildConfig.GOOGLE_CLIENT_ID.isEmpty()) message = "This build has no Google client ID yet."
-            else if (BuildConfig.GOOGLE_CLIENT_SECRET.isEmpty()) message = "This build has no Google client secret yet."
-            else job = scope.launch {
-                message = "Contacting Google…"
-                runCatching { Accounts.signIn { message = it } }
-                    .onSuccess { Accounts.use(it); done() }
-                    .onFailure { if (it is CancellationException) throw it; message = "Couldn't sign in: ${it.message}" }
+    Column(Modifier.fillMaxSize().background(theme.surface).padding(48.dp, 27.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        BasicText("Your profile", style = TextStyle(theme.content, 36.sp))
+        Spacer(Modifier.height(16.dp))
+        BasicTextField(name, { name = it.take(20) },
+            Modifier.width(420.dp).focusRequester(first).onFocusChanged { typing = it.isFocused }
+                .onPreviewKeyEvent {
+                    if (it.key != Key.DirectionDown) false
+                    else { if (it.type == KeyEventType.KeyDown) focus.moveFocus(FocusDirection.Down); true }
+                }
+                .border(if (typing) 3.dp else 1.dp, theme.content, RoundedCornerShape(28.dp)).padding(24.dp, 14.dp),
+            textStyle = TextStyle(theme.content, 24.sp), singleLine = true, cursorBrush = SolidColor(theme.content),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { save(); done() }))
+        var saving by remember { mutableStateOf(false) }
+        BasicText("Save", Modifier.padding(12.dp).onFocusChanged { saving = it.isFocused }
+            .clip(RoundedCornerShape(24.dp)).background(if (saving) theme.content else theme.container)
+            .clickable { save(); done() }.padding(40.dp, 10.dp),
+            TextStyle(if (saving) Color.Black else theme.content, 20.sp))
+        BasicText("Picture (add more to the Pictures folder)", style = TextStyle(theme.content, 16.sp))
+        LazyVerticalGrid(GridCells.Fixed(6), Modifier.padding(top = 12.dp),
+            contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            items(pictures.size) { i ->
+                val path = pictures[i]
+                var focused by remember { mutableStateOf(false) }
+                val image = remember(path) { if (path.isEmpty()) null else thumbnail(path) }
+                Box(Modifier.aspectRatio(1f).onFocusChanged { focused = it.isFocused }
+                    .clip(if (focused) RoundedCornerShape(24.dp) else CircleShape).background(theme.container)
+                    .border(if (focused || path == Accounts.picture) 4.dp else 0.dp,
+                        if (focused || path == Accounts.picture) theme.content else Color.Transparent,
+                        if (focused) RoundedCornerShape(24.dp) else CircleShape)
+                    .clickable { Accounts.setPicture(path) }, Alignment.Center) {
+                    if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else Image(painterResource(R.drawable.ic_person), "Default", Modifier.size(48.dp))
+                }
             }
         }
-        if (Accounts.current != "guest") Choice("Remove ${Accounts.name}") { Accounts.remove(Accounts.current) }
-        BasicText(message, style = TextStyle(theme.content, 24.sp))
     }
 }
