@@ -4,14 +4,19 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
+    // One permanent key, so new builds install over old ones.
+    signingConfigs.getByName("debug") {
+        storeFile = rootProject.file("debug.keystore")
+        storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android"
+    }
     namespace = "com.aether.materialyoutv"
     compileSdk = 35
     defaultConfig {
         applicationId = "com.aether.materialyoutv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.14"
+        versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
+        versionName = "0.15"
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

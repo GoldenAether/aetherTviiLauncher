@@ -81,10 +81,16 @@ private fun Card(pitch: Int, high: Int, colors: List<Color>, first: Boolean, las
             val bottom = (rest + high + down * f) * d
             val left = (if (first) -4 * d else 0f) - (if (first) 0f else g) + gap + sl * side * d
             val right = (if (last) size.width + 11 * d else size.width) + (if (last) 0f else g) - gap - sr * side * d
+            // Sides stay on the same slant line at any height, so neighbors stay parallel.
+            val slope = k / (219 * d)
+            val base = (rest + high) * d
+            val kt = slope * (base - top)
+            val kb = slope * (base - bottom)
             val path = rounded(listOf(
-                Offset(left + if (first) 0f else k, top),
-                Offset(right + if (last) 0f else k, top),
-                Offset(right, bottom), Offset(left, bottom)), (if (shape == "Pill") 66 else if (shape == "Square") 8 else 30) * d)
+                Offset(left + if (first) 0f else kt, top),
+                Offset(right + if (last) 0f else kt, top),
+                Offset(right + if (last) 0f else kb, bottom),
+                Offset(left + if (first) 0f else kb, bottom)), (if (shape == "Pill") 66 else if (shape == "Square") 8 else 30) * d)
             if (colors.size == 1) drawPath(path, colors[0])
             else drawPath(path, Brush.linearGradient(colors, Offset(right, top), Offset(left, bottom)))
         }) {

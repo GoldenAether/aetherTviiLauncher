@@ -18,6 +18,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Accounts.init(applicationContext)
+        Link.start(applicationContext)
         if (checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) != 0)
             requestPermissions(arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 1)
         setContent {
@@ -39,11 +40,11 @@ class MainActivity : ComponentActivity() {
     private var player: android.media.MediaPlayer? = null
 
     override fun onResume() {
-        super.onResume(); resumes++
+        super.onResume(); resumes++; Link.screen = this
         playMusic()
     }
 
-    override fun onPause() { player?.release(); player = null; super.onPause() }
+    override fun onPause() { Link.screen = null; player?.release(); player = null; super.onPause() }
 
     private fun playMusic() {
         player?.release(); player = null

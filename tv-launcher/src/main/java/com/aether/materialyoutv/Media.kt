@@ -29,7 +29,9 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
 
 /** Android only shows other apps' media sessions to an approved notification listener. */
-class MediaListener : NotificationListenerService()
+class MediaListener : NotificationListenerService() {
+    override fun onCreate() { super.onCreate(); Accounts.init(applicationContext); Link.start(applicationContext) }
+}
 
 private class Now(val control: MediaController, val title: String, val artist: String,
                   val art: ImageBitmap?, val playing: Boolean, val progress: Float)

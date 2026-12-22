@@ -134,6 +134,8 @@ fun SettingsScreen(apps: List<App>, theme: Theme) {
         option("Wallpaper", "wall", listOf("Default", "None") + wallpapers(c).map { it.path }),
         option("Background music", "music", listOf("Off") + music(c)),
         option("Dock apps", "count", listOf("6", "7", "8", "9", "10")))
+    options += Option("Tablet link", if (Cfg["link", "Off"] == "On") "${Link.address()}   code ${Link.pin(c)}" else "Off",
+        listOf("Off", "On").map { v -> Pick(v, v == Cfg["link", "Off"], {}) { Cfg["link"] = v } })
     pickFavorites(apps).forEachIndexed { i, app ->
         options += Option("Dock slot ${i + 1}", app.label, apps.map { a ->
             Pick(a.label, a.id == app.id, { Image(a.image, null, Modifier.size(112.dp, 72.dp)) }) { Cfg["slot$i"] = a.id }
