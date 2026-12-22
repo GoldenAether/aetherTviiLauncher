@@ -6,23 +6,24 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.zIndex
@@ -31,66 +32,97 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Rounded parallelogram; the outer ends of a row stay straight. */
-private fun slant(left: Boolean, right: Boolean) = GenericShape { s: Size, _ ->
-    val k = s.width * 0.17f
-    val r = s.width * 0.16f
-    val p = listOf(Offset(if (left) k else 0f, 0f), Offset(s.width, 0f),
-        Offset(if (right) s.width - k else s.width, s.height), Offset(0f, s.height))
+@OptIn(ExperimentalTextApi::class)
+private fun bold(id: Int) = FontFamily(Font(id, FontWeight.Bold,
+    variationSettings = FontVariation.Settings(FontVariation.weight(700))))
+private val nunito = bold(R.font.nunito)
+private val inter = bold(R.font.inter)
+private fun text(color: Color, size: Int, font: FontFamily = nunito) = TextStyle(color = color,
+    fontSize = size.sp, fontWeight = FontWeight.Bold, fontFamily = font, textAlign = TextAlign.Center)
+
+/** Polygon with rounded corners. */
+private fun rounded(p: List<Offset>, r: Float) = Path().apply {
     fun toward(a: Offset, b: Offset) = a + (b - a) * (r / (b - a).getDistance())
     p.forEachIndexed { i, c ->
-        val from = toward(c, p[(i + 3) % 4])
-        val to = toward(c, p[(i + 1) % 4])
+        val from = toward(c, p[(i + p.size - 1) % p.size])
+        val to = toward(c, p[(i + 1) % p.size])
         if (i == 0) moveTo(from.x, from.y) else lineTo(from.x, from.y)
         quadraticTo(c.x, c.y, to.x, to.y)
     }
     close()
 }
 
-private fun text(color: Color, size: Int) =
-    TextStyle(color = color, fontSize = size.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-
+/**
+ * A 135 dp slot. The card is drawn 28 dp wider at the top, as in the mockup.
+ * Focus grows the shape (not the logo): side each way, up and down as given.
+ */
 @Composable
-private fun Card(color: Color, shape: Shape, lift: Int, modifier: Modifier = Modifier,
-                 onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun Card(colors: List<Color>, first: Boolean, last: Boolean, rest: Int, side: Int, up: Int, down: Int,
+                 modifier: Modifier, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val up by animateDpAsState(if (focused) lift.dp else 0.dp,
-        spring(dampingRatio = 0.55f, stiffness = 400f), label = "lift")
-    Box(
-        modifier.zIndex(if (focused) 1f else 0f).width(161.dp).height(219.dp + up.coerceAtLeast(0.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .clip(shape).background(color)
-            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick),
-        Alignment.Center
-    ) { content() }
+    val f by animateFloatAsState(if (focused) 1f else 0f, spring(0.6f, 450f), label = "focus")
+    Box(modifier.zIndex(if (focused) 1f else 0f).width(135.dp).fillMaxHeight()
+        .onFocusChanged { focused = it.isFocused }
+        .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
+        .drawBehind {
+            val d = 1.dp.toPx()
+            val k = 28 * d
+            val g = side * d * f
+            val top = (rest - up * f) * d
+            val bottom = (rest + 219 + down * f) * d
+            val left = (if (first) -4 * d else 0f) - g
+            val right = (if (last) 146 * d else size.width) + g
+            val path = rounded(listOf(
+                Offset(left + if (first) 0f else k, top),
+                Offset(right + if (last) 0f else k, top),
+                Offset(right, bottom), Offset(left, bottom)), 30 * d)
+            if (colors.size == 1) drawPath(path, colors[0])
+            else drawPath(path, Brush.linearGradient(colors, Offset(right, top), Offset(left, bottom)))
+        }) {
+        // Logo stays centered in the card as it grows.
+        Box(Modifier.offset(x = 14.dp, y = (rest + (down - up) * f / 2).dp).width(135.dp).height(219.dp),
+            Alignment.Center, content = content)
+    }
 }
 
 @Composable
-private fun AppCard(app: App, shape: Shape, lift: Int, modifier: Modifier, open: (App) -> Unit) =
-    Card(app.color, shape, lift, modifier, { open(app) }) {
-        Image(app.image, app.label, Modifier.width(100.dp).height(80.dp), contentScale = ContentScale.Fit)
-    }
+private fun Logo(app: App) {
+    val art = app.art
+    if (art != null) Image(painterResource(art.logo), app.label, Modifier.size(art.w.dp, art.h.dp),
+        contentScale = ContentScale.Fit)
+    else Image(app.image, app.label, Modifier.size(128.dp, 82.dp), contentScale = ContentScale.Fit)
+}
 
 @Composable
-private fun RoundButton(label: String, theme: Theme, modifier: Modifier, onClick: () -> Unit) {
+private fun RoundButton(icon: Int, theme: Theme, modifier: Modifier, inner: Int, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val size by animateDpAsState(if (focused) 86.dp else 75.dp, spring(0.55f), label = "size")
-    Box(modifier.size(size).onFocusChanged { focused = it.isFocused }.clip(CircleShape)
-        .background(theme.container)
-        .border(if (focused) 3.dp else 0.dp, if (focused) theme.content else Color.Transparent, CircleShape)
-        .clickable(onClick = onClick), Alignment.Center) {
-        BasicText(label, style = text(theme.content, 38))
+    Box(modifier.size(75.dp).onFocusChanged { focused = it.isFocused }
+        .clickable(remember { MutableInteractionSource() }, null, onClick = onClick), Alignment.Center) {
+        Box(Modifier.requiredSize(size).drawBehind { drawCircle(theme.container) }, Alignment.Center) {
+            Image(painterResource(icon), null, Modifier.size(inner.dp))
+        }
     }
 }
 
 @Composable
 fun Launcher(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit, open: (App) -> Unit) {
+    // Lay everything out on the 960 x 540 mockup grid, whatever density the TV reports.
+    val width = LocalContext.current.resources.displayMetrics.widthPixels
+    CompositionLocalProvider(LocalDensity provides Density(width / 960f, 1f)) {
+        Content(apps, theme, screen, go, open)
+    }
+}
+
+@Composable
+private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit, open: (App) -> Unit) {
     if (screen == Screen.Accounts || screen == Screen.Settings) {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
         Box(Modifier.fillMaxSize().background(theme.container).focusRequester(focus).focusable(), Alignment.Center) {
-            BasicText(if (screen == Screen.Accounts) "Accounts\ncoming soon"
-                else "Settings and\nCustomization\ncoming soon", style = text(theme.content, 64))
+            val accounts = screen == Screen.Accounts
+            BasicText(if (accounts) "Accounts\ncoming soon" else "Settings and\nCustomization\ncoming soon",
+                style = text(theme.content, 64, if (accounts) nunito else inter).copy(lineHeight = 77.sp))
         }
         return
     }
@@ -106,53 +138,39 @@ fun Launcher(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit
         runCatching { (if (drawer) drawerFocus else if (wasDrawer) allFocus else dockFocus).requestFocus() }
         wasDrawer = drawer
     }
-    val dockTop by animateDpAsState(if (drawer) 0.dp else 260.dp, spring(0.75f, 300f), label = "dock")
+    val dockTop by animateDpAsState(if (drawer) 0.dp else 321.dp, spring(0.8f, 300f), label = "dock")
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF5B7095), Color(0xFFD89A55), Color(0xFF2A2018))))) {
         theme.wallpaper?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         if (!drawer) {
-            Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundButton("☺", theme, Modifier) { go(Screen.Accounts) }
-                Spacer(Modifier.width(16.dp))
-                BasicText("Aether", style = text(theme.content, 24))
-            }
-            RoundButton("⚙", theme, Modifier.align(Alignment.TopEnd).padding(10.dp)) { go(Screen.Settings) }
-            Clock(theme, Modifier.align(Alignment.TopEnd).padding(top = 140.dp, end = 10.dp))
+            RoundButton(R.drawable.avatar, theme, Modifier.offset(10.dp, 10.dp), 75) { go(Screen.Accounts) }
+            BasicText("Aether", Modifier.offset(101.dp, 31.dp), style = text(theme.content, 24))
+            RoundButton(R.drawable.gear, theme, Modifier.offset(875.dp, 10.dp), 48) { go(Screen.Settings) }
+            Clock(theme, Modifier.align(Alignment.TopEnd).padding(end = 10.dp))
+        } else {
+            Box(Modifier.fillMaxSize().drawBehind {
+                val d = 1.dp.toPx()
+                drawRoundRect(theme.container, Offset(0f, 219 * d), size.copy(height = size.height - 219 * d), CornerRadius(28 * d))
+                drawPath(rounded(listOf(Offset(842 * d, 0f), Offset(size.width, 0f),
+                    Offset(size.width, 270 * d), Offset(797 * d, 270 * d)), 28 * d), theme.container)
+            })
         }
-        if (drawer) {
-            Box(Modifier.padding(top = 219.dp).fillMaxSize()
-                .background(theme.container, RoundedCornerShape(28.dp)))
-        }
-        // Dock: 41 dp of headroom above the cards for the focus lift.
-        LazyRow(Modifier.offset(y = dockTop.coerceAtLeast(0.dp)).fillMaxWidth().height(if (drawer) 219.dp else 280.dp),
-            horizontalArrangement = Arrangement.spacedBy((-28).dp), verticalAlignment = Alignment.Bottom) {
-            itemsIndexed(favs) { i, app ->
-                AppCard(app, slant(i != 0, true), if (drawer) 0 else 41,
-                    if (i == 0) Modifier.focusRequester(dockFocus) else Modifier, open)
+        Row(Modifier.offset(x = 4.dp, y = dockTop.coerceAtLeast(0.dp)).wrapContentWidth(Alignment.Start, true).height(219.dp)) {
+            favs.forEachIndexed { i, app ->
+                Card(app.colors, i == 0, false, 0, if (drawer) 0 else 24, if (drawer) 0 else 61, 0,
+                    if (i == 0) Modifier.focusRequester(dockFocus) else Modifier, { open(app) }) { Logo(app) }
             }
-            item {
-                Card(theme.container, slant(true, false), if (drawer) 0 else 41,
-                    Modifier.focusRequester(allFocus),
-                    { go(if (drawer) Screen.Home else Screen.Apps) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        repeat(2) { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                repeat(2) { col ->
-                                    Box(Modifier.size(46.dp).background(theme.content,
-                                        if (row == 1 && col == 1) CircleShape else RoundedCornerShape(10.dp)))
-                                }
-                            }
-                        }
-                    }
-                }
+            Card(listOf(theme.container), false, true, 0, if (drawer) 0 else 24, if (drawer) 0 else 61, 0,
+                Modifier.focusRequester(allFocus), { go(if (drawer) Screen.Home else Screen.Apps) }) {
+                Image(painterResource(R.drawable.apps), "All apps", Modifier.size(104.dp))
             }
         }
         if (drawer) {
-            LazyRow(Modifier.padding(top = 245.dp).fillMaxWidth().height(245.dp),
-                horizontalArrangement = Arrangement.spacedBy((-28).dp), verticalAlignment = Alignment.Bottom) {
+            LazyRow(Modifier.offset(y = 232.dp).fillMaxWidth().height(295.dp),
+                contentPadding = PaddingValues(start = 4.dp, end = 30.dp)) {
                 itemsIndexed(apps) { i, app ->
-                    AppCard(app, slant(i != 0, i != apps.lastIndex), 26,
-                        if (i == 0) Modifier.focusRequester(drawerFocus) else Modifier, open)
+                    Card(app.colors, i == 0, i == apps.lastIndex, 38, 20, 25, 26,
+                        if (i == 0) Modifier.focusRequester(drawerFocus) else Modifier, { open(app) }) { Logo(app) }
                 }
             }
         }
@@ -162,8 +180,9 @@ fun Launcher(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit
 @Composable
 private fun Clock(theme: Theme, modifier: Modifier) {
     val now by produceState(Date()) { while (true) { value = Date(); delay(1000) } }
-    Column(modifier, horizontalAlignment = Alignment.End) {
+    Column(modifier.offset(y = 138.dp), horizontalAlignment = Alignment.End) {
         BasicText(SimpleDateFormat("MMMM d, yyyy", Locale.US).format(now), style = text(theme.content, 24))
-        BasicText(SimpleDateFormat("h:mma", Locale.US).format(now), style = text(theme.content, 92))
+        BasicText(SimpleDateFormat("h:mma", Locale.US).format(now), Modifier.offset(y = (-6).dp),
+            style = text(theme.content, 100))
     }
 }
