@@ -10,6 +10,8 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
+import android.graphics.drawable.AdaptiveIconDrawable
+import androidx.core.graphics.ColorUtils
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -17,7 +19,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
 import java.io.File
 
-class App(val label: String, val intent: Intent, val image: ImageBitmap, val colors: List<Color>, val art: Art?)
+class App(val label: String, val intent: Intent, val image: ImageBitmap, val colors: List<Color>, val art: Art?, val tinted: Boolean = false, val id: String = "")
 class Art(val logo: Int, val w: Int, val h: Int, val colors: List<Color>)
 
 private fun hex(v: Long) = Color(v)
@@ -47,6 +49,9 @@ private val favorites = listOf("Spotify", "YouTube", "Prime Video", "Hulu", "Dis
 
 fun loadApps(c: Context): List<App> {
     val pm = c.packageManager
+    val pack = Cfg["pack","None"].takeIf { it != "None" }?.let { p -> iconPacks(c)[p]?.let { loadPack(c, it) } }
+    val themed = Cfg["icons","Brand"] == "Themed"
+    val theme = loadTheme(c)
     return listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)
         .flatMap { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(it), 0) }
         .distinctBy { it.activityInfo.packageName }
@@ -65,7 +70,15 @@ fun loadApps(c: Context): List<App> {
             val label = info.loadLabel(pm).toString()
             val id = label.lowercase().filter { it.isLetter() }
             val art = arts.entries.find { id.startsWith(it.key) }?.value
-            App(label, intent, (if (solid) feather(bmp) else bmp).asImageBitmap(), art?.colors ?: colors, art)
+            val custom = pack?.icon(a.packageName, a.name, label)
+            val tinted = custom != null && themed
+            val image = custom?.let { d ->
+                val fg = if (tinted && d is AdaptiveIconDrawable) d.foreground else d
+                fg.toBitmap(160, 160)
+            } ?: if (solid) feather(bmp) else bmp
+            val useArt = art.takeIf { pack == null }
+            App(label, intent, image.asImageBitmap(),
+                if (themed) listOf(theme.container) else useArt?.colors ?: colors, useArt, tinted, a.packageName)
         }
         .sortedBy { it.label.lowercase() }
 }
@@ -73,19 +86,26 @@ fun loadApps(c: Context): List<App> {
 fun pickFavorites(apps: List<App>): List<App> {
     fun id(s: String) = s.lowercase().filter { it.isLetter() }
     val named = favorites.mapNotNull { n -> apps.find { id(it.label).startsWith(id(n)) } }
-    return (named + apps.filter { it !in named }).take(6)
+    val auto = named + apps.filter { it !in named }
+    val n = Cfg["count","6"].toInt()
+    return (0 until n).mapNotNull { i -> apps.find { it.id == Cfg["slot$i",""] } ?: auto.getOrNull(i) }
 }
 
-/** Colors come from wallpaper.jpg in the app's external files folder, if there is one. */
+fun wallpapers(c: Context): List<File> = c.getExternalFilesDir(null)?.listFiles()
+    ?.filter { it.extension.lowercase() in listOf("jpg", "jpeg", "png") }?.sortedBy { it.name } ?: emptyList()
+
+/** Material-style tonal roles: the wallpaper gives the hue, L* gives the tone. */
 fun loadTheme(c: Context): Theme {
-    val file = File(c.getExternalFilesDir(null), "wallpaper.jpg")
-    val bmp = if (file.exists()) BitmapFactory.decodeFile(file.path)
-        else runCatching { c.assets.open("wallpaper.jpg").use { BitmapFactory.decodeStream(it) } }.getOrNull()
-    val seed = bmp?.let { Palette.from(it).generate().getVibrantColor(0xFF9A5220.toInt()) }
-        ?: 0xFF9A5220.toInt()
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(seed, hsv)
-    fun tone(s: Float, v: Float) = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], s, v)))
-    return if (bmp == null) Theme(hex(0xFF703813), hex(0xFFFFDCC8), null)
-        else Theme(tone(0.83f, 0.44f), tone(0.22f, 1f), bmp.asImageBitmap())
+    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+    val name = Cfg["wall","Default"]
+    val bmp = if (name == "None") null else wallpapers(c).find { it.name == name }
+        ?.let { BitmapFactory.decodeFile(it.path, opts) }
+        ?: runCatching { c.assets.open("wallpaper.jpg").use { BitmapFactory.decodeStream(it, null, opts) } }.getOrNull()
+    val seed = bmp?.let { Palette.from(it).generate().getVibrantColor(0xFF9A5220.toInt()) } ?: 0xFF9A5220.toInt()
+    val lab = DoubleArray(3)
+    ColorUtils.colorToLAB(seed, lab)
+    val hue = kotlin.math.atan2(lab[2], lab[1])
+    val chroma = when (Cfg["style","Tonal"]) { "Vibrant" -> 64.0; "Neutral" -> 10.0; else -> 42.0 }
+    fun tone(l: Double, ch: Double) = Color(ColorUtils.LABToColor(l, ch * kotlin.math.cos(hue), ch * kotlin.math.sin(hue)))
+    return Theme(tone(30.0, chroma), tone(90.0, chroma * 0.4), bmp?.asImageBitmap())
 }

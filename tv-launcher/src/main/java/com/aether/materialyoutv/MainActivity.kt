@@ -17,9 +17,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Cfg.prefs = getSharedPreferences("cfg", MODE_PRIVATE)
         setContent {
             // Reload on resume so installs and a new wallpaper show up.
-            val data by produceState<Pair<List<App>, Theme>?>(null, resumes) {
+            val data by produceState<Pair<List<App>, Theme>?>(null, resumes, Cfg.rev) {
                 value = withContext(Dispatchers.IO) { loadApps(this@MainActivity) to loadTheme(this@MainActivity) }
             }
             BackHandler { screen = Screen.Home }

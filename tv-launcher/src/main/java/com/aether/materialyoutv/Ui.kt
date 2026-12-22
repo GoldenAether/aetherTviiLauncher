@@ -57,40 +57,43 @@ private fun rounded(p: List<Offset>, r: Float) = Path().apply {
  * Focus grows the shape (not the logo): side each way, up and down as given.
  */
 @Composable
-private fun Card(colors: List<Color>, first: Boolean, last: Boolean, rest: Int, side: Int, up: Int, down: Int,
+private fun Card(pitch: Int, high: Int, colors: List<Color>, first: Boolean, last: Boolean, rest: Int, side: Int, up: Int, down: Int,
                  modifier: Modifier, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val f by animateFloatAsState(if (focused) 1f else 0f, spring(0.6f, 450f), label = "focus")
-    Box(modifier.zIndex(if (focused) 1f else 0f).width(135.dp).fillMaxHeight()
+    Box(modifier.zIndex(if (focused) 1f else 0f).width(pitch.dp).fillMaxHeight()
         .onFocusChanged { focused = it.isFocused }
         .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
         .drawBehind {
             val d = 1.dp.toPx()
-            val k = 28 * d
+            val shape = Cfg["shape","Slanted"]
+            val k = if (shape == "Slanted") 28 * d else 0f
+            val gap = if (shape == "Slanted") 0f else 5 * d
             val g = side * d * f
             val top = (rest - up * f) * d
-            val bottom = (rest + 219 + down * f) * d
-            val left = (if (first) -4 * d else 0f) - g
-            val right = (if (last) 146 * d else size.width) + g
+            val bottom = (rest + high + down * f) * d
+            val left = (if (first) -4 * d else 0f) - g + gap
+            val right = (if (last) size.width + 11 * d else size.width) + g - gap
             val path = rounded(listOf(
                 Offset(left + if (first) 0f else k, top),
                 Offset(right + if (last) 0f else k, top),
-                Offset(right, bottom), Offset(left, bottom)), 30 * d)
+                Offset(right, bottom), Offset(left, bottom)), (if (shape == "Pill") 66 else if (shape == "Square") 8 else 30) * d)
             if (colors.size == 1) drawPath(path, colors[0])
             else drawPath(path, Brush.linearGradient(colors, Offset(right, top), Offset(left, bottom)))
         }) {
         // Logo stays centered in the card as it grows.
-        Box(Modifier.offset(x = 14.dp, y = (rest + (down - up) * f / 2).dp).width(135.dp).height(219.dp),
+        Box(Modifier.offset(x = 14.dp, y = (rest + (down - up) * f / 2).dp).width(pitch.dp).height(high.dp),
             Alignment.Center, content = content)
     }
 }
 
 @Composable
-private fun Logo(app: App) {
+private fun Logo(app: App, tint: Color) {
     val art = app.art
     if (art != null) Image(painterResource(art.logo), app.label, Modifier.size(art.w.dp, art.h.dp),
         contentScale = ContentScale.Fit)
-    else Image(app.image, app.label, Modifier.size(128.dp, 82.dp), contentScale = ContentScale.Fit)
+    else Image(app.image, app.label, Modifier.size(if (app.tinted) 84.dp else 118.dp, 84.dp), contentScale = ContentScale.Fit,
+        colorFilter = if (app.tinted) ColorFilter.tint(tint) else null)
 }
 
 @Composable
@@ -116,7 +119,9 @@ fun Launcher(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit
 
 @Composable
 private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) -> Unit, open: (App) -> Unit) {
-    if (screen == Screen.Accounts || screen == Screen.Settings) {
+    Cfg.rev
+    if (screen == Screen.Settings) { SettingsScreen(apps, theme); return }
+    if (screen == Screen.Accounts) {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
         Box(Modifier.fillMaxSize().background(theme.container).focusRequester(focus).focusable(), Alignment.Center) {
@@ -127,6 +132,9 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
         return
     }
     val drawer = screen == Screen.Apps
+    val pitch = when (Cfg["size","Medium"]) { "Small" -> 110; "Large" -> 168; else -> 135 }
+    val high = when (Cfg["size","Medium"]) { "Small" -> 175; "Large" -> 260; else -> 219 }
+    val clock = Cfg["clock","Right"]
     val favs = remember(apps) { pickFavorites(apps) }
     val dockFocus = remember { FocusRequester() }
     val drawerFocus = remember { FocusRequester() }
@@ -138,7 +146,7 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
         runCatching { (if (drawer) drawerFocus else if (wasDrawer) allFocus else dockFocus).requestFocus() }
         wasDrawer = drawer
     }
-    val dockTop by animateDpAsState(if (drawer) 0.dp else 321.dp, spring(0.8f, 300f), label = "dock")
+    val dockTop by animateDpAsState(if (drawer) 0.dp else if (Cfg["dock","Bottom"] == "Raised") (510 - high).dp else (540 - high).dp, spring(0.8f, 300f), label = "dock")
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF5B7095), Color(0xFFD89A55), Color(0xFF2A2018))))) {
         theme.wallpaper?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -146,31 +154,39 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
             RoundButton(R.drawable.avatar, theme, Modifier.offset(10.dp, 10.dp), 75) { go(Screen.Accounts) }
             BasicText("Aether", Modifier.offset(101.dp, 31.dp), style = text(theme.content, 24))
             RoundButton(R.drawable.gear, theme, Modifier.offset(875.dp, 10.dp), 48) { go(Screen.Settings) }
-            Clock(theme, Modifier.align(Alignment.TopEnd).padding(end = 10.dp))
+            if (clock != "Hidden") Clock(theme, Modifier.align(when (clock) {
+                "Left" -> Alignment.TopStart; "Center" -> Alignment.TopCenter; else -> Alignment.TopEnd
+            }).padding(horizontal = 10.dp), when (clock) { "Left" -> Alignment.Start; "Center" -> Alignment.CenterHorizontally; else -> Alignment.End })
         } else {
             Box(Modifier.fillMaxSize().drawBehind {
                 val d = 1.dp.toPx()
-                drawRoundRect(theme.container, Offset(0f, 219 * d), size.copy(height = size.height - 219 * d), CornerRadius(28 * d))
+                drawRoundRect(theme.container, Offset(0f, high.coerceAtMost(219) * d), size.copy(height = size.height - high.coerceAtMost(219) * d), CornerRadius(28 * d))
                 drawPath(rounded(listOf(Offset(842 * d, 0f), Offset(size.width, 0f),
                     Offset(size.width, 270 * d), Offset(797 * d, 270 * d)), 28 * d), theme.container)
             })
         }
-        Row(Modifier.offset(x = 4.dp, y = dockTop.coerceAtLeast(0.dp)).wrapContentWidth(Alignment.Start, true).height(219.dp)) {
-            favs.forEachIndexed { i, app ->
-                Card(app.colors, i == 0, false, 0, if (drawer) 0 else 24, if (drawer) 0 else 61, 0,
-                    if (i == 0) Modifier.focusRequester(dockFocus) else Modifier, { open(app) }) { Logo(app) }
+        val h = if (drawer) high.coerceAtMost(219) else high
+        val grow = if (drawer) 0 else 1
+        LazyRow(Modifier.offset(y = dockTop.coerceAtLeast(0.dp) - 70.dp).fillMaxWidth().height((h + 70).dp),
+            contentPadding = PaddingValues(start = 4.dp, end = 30.dp)) {
+            itemsIndexed(favs) { i, app ->
+                Card(pitch, h, app.colors, i == 0, false, 70, 24 * grow, 61 * grow, 0,
+                    if (i == 0) Modifier.focusRequester(dockFocus) else Modifier, { open(app) }) { Logo(app, theme.content) }
             }
-            Card(listOf(theme.container), false, true, 0, if (drawer) 0 else 24, if (drawer) 0 else 61, 0,
-                Modifier.focusRequester(allFocus), { go(if (drawer) Screen.Home else Screen.Apps) }) {
-                Image(painterResource(R.drawable.apps), "All apps", Modifier.size(104.dp))
+            item {
+                Card(pitch, h, listOf(theme.container), false, true, 70, 24 * grow, 61 * grow, 0,
+                    Modifier.focusRequester(allFocus), { go(if (drawer) Screen.Home else Screen.Apps) }) {
+                    Image(painterResource(R.drawable.apps), "All apps", Modifier.size(104.dp),
+                        colorFilter = ColorFilter.tint(theme.content))
+                }
             }
         }
         if (drawer) {
-            LazyRow(Modifier.offset(y = 232.dp).fillMaxWidth().height(295.dp),
+            LazyRow(Modifier.offset(y = (h + 13).dp).fillMaxWidth().height((h + 76).dp),
                 contentPadding = PaddingValues(start = 4.dp, end = 30.dp)) {
                 itemsIndexed(apps) { i, app ->
-                    Card(app.colors, i == 0, i == apps.lastIndex, 38, 20, 25, 26,
-                        if (i == 0) Modifier.focusRequester(drawerFocus) else Modifier, { open(app) }) { Logo(app) }
+                    Card(pitch, h, app.colors, i == 0, i == apps.lastIndex, 38, 20, 25, 26,
+                        if (i == 0) Modifier.focusRequester(drawerFocus) else Modifier, { open(app) }) { Logo(app, theme.content) }
                 }
             }
         }
@@ -178,9 +194,9 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
 }
 
 @Composable
-private fun Clock(theme: Theme, modifier: Modifier) {
+private fun Clock(theme: Theme, modifier: Modifier, align: Alignment.Horizontal) {
     val now by produceState(Date()) { while (true) { value = Date(); delay(1000) } }
-    Column(modifier.offset(y = 138.dp), horizontalAlignment = Alignment.End) {
+    Column(modifier.offset(y = 138.dp), horizontalAlignment = align) {
         BasicText(SimpleDateFormat("MMMM d, yyyy", Locale.US).format(now), style = text(theme.content, 24))
         BasicText(SimpleDateFormat("h:mma", Locale.US).format(now), Modifier.offset(y = (-6).dp),
             style = text(theme.content, 100))
