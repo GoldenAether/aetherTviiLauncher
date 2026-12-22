@@ -9,8 +9,8 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.10.2" }
-      - run: gradle :tv-launcher:assembleDebug
+      - run: gradle :tv-launcher:assembleDebug :phone-companion:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: material-you-tv
-          path: tv-launcher/build/outputs/apk/debug/*.apk
+          path: "*/build/outputs/apk/debug/*.apk"
