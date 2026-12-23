@@ -1,6 +1,7 @@
 package com.aether.materialyoutv
 
 import android.content.Context
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.shape.GenericShape
@@ -96,15 +97,27 @@ private fun Preview(key: String, value: String, theme: Theme) {
                 else if (value == "Neutral") listOf(Color.DarkGray, Color.Gray, Color.LightGray) else theme.accents
             colors.forEach { Box(Modifier.size(if (value == "Vibrant") 40.dp else 32.dp).background(it)) }
         }
-        "clockbg" -> Box(Modifier.size(if (value == "Cookie") 64.dp else 112.dp, 64.dp)
-            .clip(RoundedCornerShape(if (value == "Card") 14.dp else 50.dp))
-            .background(if (value == "Off") Color.Transparent else theme.content), Alignment.Center) {
-            BasicText("12:30", style = TextStyle(if (value == "Off") Color.White else theme.container, 20.sp))
+        "clockbg" -> if (value == "Cookie") Box(Modifier.size(80.dp).drawBehind { cookie(theme.content) }, Alignment.Center) {
+            BasicText("12\n30", style = TextStyle(theme.container, 22.sp, lineHeight = 22.sp))
+        } else Column(Modifier.clip(RoundedCornerShape(if (value == "Pill") 40.dp else 14.dp))
+            .background(if (value == "Off") Color.Transparent else theme.content).padding(16.dp, 6.dp),
+            horizontalAlignment = Alignment.End) {
+            val ink = if (value == "Off") theme.content else theme.container
+            BasicText("December 22", style = TextStyle(ink, 11.sp))
+            BasicText("12:30PM", style = TextStyle(ink, 24.sp))
         }
         "wall" -> {
-            val image = remember(value) { runCatching { android.graphics.BitmapFactory.decodeFile(value,
-                android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 })?.asImageBitmap() }.getOrNull() }
-            Box(Modifier.size(128.dp, 72.dp).clip(RoundedCornerShape(8.dp)).background(theme.container)) {
+            val c = LocalContext.current
+            val image = remember(value) { runCatching {
+                val o = android.graphics.BitmapFactory.Options().apply { inSampleSize = 8 }
+                when (value) {
+                    "None" -> null
+                    "Default" -> c.assets.open("wallpaper.jpg").use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+                    else -> android.graphics.BitmapFactory.decodeFile(value, o)
+                }?.asImageBitmap()
+            }.getOrNull() }
+            Box(Modifier.size(128.dp, 72.dp).clip(RoundedCornerShape(8.dp)).background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF5B7095), Color(0xFFD89A55), Color(0xFF2A2018))))) {
                 image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
         }
@@ -125,18 +138,15 @@ fun SettingsScreen(apps: List<App>, theme: Theme) {
         })
     }
     val options = mutableListOf(
-        option("Card shape", "shape", listOf("Slanted", "Rounded", "Pill", "Square")),
         option("Card height", "size", listOf("Medium", "Large", "Small")),
         option("Icon size", "iconsize", listOf("Medium", "Large", "Huge", "Small")),
-        option("Dock position", "dock", listOf("Bottom", "Raised")),
         option("Clock position", "clock", listOf("Right", "Left", "Center", "Hidden")),
         option("Clock background", "clockbg", listOf("Off", "Card", "Pill", "Cookie")),
         option("Color style", "style", listOf("Tonal", "Vibrant", "Neutral")),
         option("Card colors", "icons", listOf("Brand", "Themed")),
         option("Icon pack", "pack", listOf("None") + iconPacks(c).keys),
         option("Wallpaper", "wall", listOf("Default", "None") + wallpapers(c).map { it.path }),
-        option("Background music", "music", listOf("Off") + music(c)),
-        option("Dock apps", "count", listOf("6", "7", "8", "9", "10")))
+        option("Background music", "music", listOf("Off") + music(c)))
     options += Option("Tablet link", if (Cfg["link", "Off"] == "On") "${Link.address()}   code ${Link.pin(c)}" else "Off",
         listOf("Off", "On").map { v -> Pick(v, v == Cfg["link", "Off"], {}) { Cfg["link"] = v } })
     pickFavorites(apps).forEachIndexed { i, app ->
@@ -225,10 +235,7 @@ fun ContextMenu(app: App, theme: Theme) {
     fun system(action: String) = runCatching { c.startActivity(Intent(action, android.net.Uri.parse("package:${app.id}"))) }
     val items = listOf<Pair<String, () -> Unit>>(
         "Open" to { openApp(c, app.intent) },
-        "Add to dock" to {
-            val n = Cfg["count", "6"].toInt()
-            if (n < 10) { Cfg["slot$n"] = app.id; Cfg["count"] = "${n + 1}" } else Cfg["slot9"] = app.id
-        },
+        "Put in last dock spot" to { Cfg["slot5"] = app.id },
         "Hide" to { Cfg["hidden"] = (hidden() + app.id).joinToString(",") },
         "App info" to { system(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS); Unit },
         "Uninstall" to { system(Intent.ACTION_DELETE); Unit })

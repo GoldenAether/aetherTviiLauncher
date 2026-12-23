@@ -94,19 +94,23 @@ fun pickFavorites(apps: List<App>): List<App> {
     fun id(s: String) = s.lowercase().filter { it.isLetter() }
     val named = favorites.mapNotNull { n -> apps.find { id(it.label).startsWith(id(n)) } }
     val auto = named + apps.filter { it !in named && !it.id.startsWith("input:") }
-    val n = Cfg["count","6"].toInt()
+    val n = 6
     return (0 until n.coerceAtLeast(6)).mapNotNull { i -> apps.find { it.id == Cfg["slot$i",""] } ?: auto.getOrNull(i) }
 }
 
-fun wallpapers(c: Context): List<File> = c.getExternalFilesDir(null).let { own -> listOfNotNull(own, *listOf("Pictures", "Download", "DCIM").map { File("/sdcard", it) }.toTypedArray()) }
-    .flatMap { it.listFiles()?.toList() ?: emptyList() }
-    .filter { it.extension.lowercase() in listOf("jpg", "jpeg", "png") }
+private fun images(c: Context, own: String, shared: String): List<File> =
+    listOf(File(c.getExternalFilesDir(null), own).apply { mkdirs() }, File("/sdcard/Pictures", shared))
+        .flatMap { it.listFiles()?.toList() ?: emptyList() }
+        .filter { it.extension.lowercase() in listOf("jpg", "jpeg", "png") }.sortedBy { it.name }
+
+fun wallpapers(c: Context) = images(c, "wallpapers", "Wallpapers")
+fun avatars(c: Context) = images(c, "avatars", "Avatars")
 
 /** Material-style tonal roles: the wallpaper gives the hue, L* gives the tone. */
 fun loadTheme(c: Context): Theme {
     val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888; inSampleSize = if ((File(Cfg["wall",""]).length()) > 3_000_000) 2 else 1 }
     val name = Cfg["wall","Default"]
-    val bmp = if (name == "None") null else wallpapers(c).find { it.path == name }
+    val bmp = if (name == "None") null else File(name).takeIf { it.isFile }
         ?.let { BitmapFactory.decodeFile(it.path, opts) }
         ?: runCatching { c.assets.open("wallpaper.jpg").use { BitmapFactory.decodeStream(it, null, opts) } }.getOrNull()
     val seed = bmp?.let { Palette.from(it).generate().getVibrantColor(0xFF9A5220.toInt()) } ?: 0xFF9A5220.toInt()

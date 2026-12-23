@@ -34,7 +34,7 @@ object Link {
     private val keys = mapOf("up" to KeyEvent.KEYCODE_DPAD_UP, "down" to KeyEvent.KEYCODE_DPAD_DOWN,
         "left" to KeyEvent.KEYCODE_DPAD_LEFT, "right" to KeyEvent.KEYCODE_DPAD_RIGHT,
         "ok" to KeyEvent.KEYCODE_DPAD_CENTER, "back" to KeyEvent.KEYCODE_BACK, "menu" to KeyEvent.KEYCODE_MENU)
-    private val settings = mapOf("shape" to "Slanted,Rounded,Pill,Square", "icons" to "Brand,Themed",
+    private val settings = mapOf("icons" to "Brand,Themed",
         "style" to "Tonal,Vibrant,Neutral", "clock" to "Right,Left,Center,Hidden", "clockbg" to "Off,Card,Pill,Cookie",
         "size" to "Medium,Large,Small", "iconsize" to "Medium,Large,Huge,Small")
 
@@ -96,7 +96,7 @@ object Link {
                 send(200, "image/png", out.toByteArray())
             }
             "/wall" -> {
-                val own = wallpapers(c).find { it.path == Cfg["wall", ""] }
+                val own = File(Cfg["wall", ""]).takeIf { it.isFile }
                 val bytes = own?.readBytes() ?: runCatching { c.assets.open("wallpaper.jpg").use { it.readBytes() } }.getOrNull()
                 if (bytes == null || Cfg["wall", ""] == "None") reply(404, "no") else send(200, "image/jpeg", bytes)
             }
@@ -106,7 +106,8 @@ object Link {
                 val ext = name.substringAfterLast('.').lowercase()
                 if (ext !in listOf("jpg", "jpeg", "png", "mp3", "m4a", "ogg", "flac", "wav") || length !in 1..50_000_000)
                     return reply(400, "file")
-                val file = File(c.getExternalFilesDir(null), name)
+                val folder = when (uri.getQueryParameter("as")) { "wall" -> "wallpapers"; "photo" -> "avatars"; else -> "" }
+                val file = File(File(c.getExternalFilesDir(null), folder).apply { mkdirs() }, name)
                 file.outputStream().use { out ->
                     val buffer = ByteArray(65536); var left = length
                     while (left > 0) { val n = input.read(buffer, 0, minOf(left, buffer.size)); check(n > 0); out.write(buffer, 0, n); left -= n }

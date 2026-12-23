@@ -16,7 +16,7 @@ android {
         minSdk = 28
         targetSdk = 35
         versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toInt() ?: 0)
-        versionName = "0.15"
+        versionName = "1.0-beta"
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

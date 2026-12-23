@@ -1,6 +1,11 @@
 package com.aether.materialyoutv
 
 import android.content.Context
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.activity.compose.BackHandler
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -58,51 +63,57 @@ object Accounts {
 fun AccountsScreen(theme: Theme, done: () -> Unit) {
     val c = LocalContext.current
     Cfg.rev
-    var name by remember { mutableStateOf(Accounts.name) }
-    var typing by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
-    val focus = LocalFocusManager.current
-    val pictures = remember { listOf("") + wallpapers(c).map { it.path } }
-    fun save() { Accounts.rename(name.trim().ifEmpty { "Aether" }) }
-    LaunchedEffect(Unit) { withFrameNanos { }; runCatching { first.requestFocus() } }
-
-    Column(Modifier.fillMaxSize().background(theme.surface).padding(48.dp, 27.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        BasicText("Your profile", style = TextStyle(theme.content, 36.sp))
-        Spacer(Modifier.height(16.dp))
-        BasicTextField(name, { name = it.take(20) },
-            Modifier.width(420.dp).focusRequester(first).onFocusChanged { typing = it.isFocused }
-                .onPreviewKeyEvent {
-                    if (it.key != Key.DirectionDown) false
-                    else { if (it.type == KeyEventType.KeyDown) focus.moveFocus(FocusDirection.Down); true }
-                }
-                .border(if (typing) 3.dp else 1.dp, theme.content, RoundedCornerShape(28.dp)).padding(24.dp, 14.dp),
-            textStyle = TextStyle(theme.content, 24.sp), singleLine = true, cursorBrush = SolidColor(theme.content),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { save(); done() }))
-        var saving by remember { mutableStateOf(false) }
-        BasicText("Save", Modifier.padding(12.dp).onFocusChanged { saving = it.isFocused }
-            .clip(RoundedCornerShape(24.dp)).background(if (saving) theme.content else theme.container)
-            .clickable { save(); done() }.padding(40.dp, 10.dp),
-            TextStyle(if (saving) Color.Black else theme.content, 20.sp))
-        BasicText("Picture (add more to the Pictures folder)", style = TextStyle(theme.content, 16.sp))
-        LazyVerticalGrid(GridCells.Fixed(6), Modifier.padding(top = 12.dp),
-            contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LaunchedEffect(picking) { withFrameNanos { }; withFrameNanos { }; runCatching { first.requestFocus() } }
+    if (picking) {
+        BackHandler { picking = false }
+        val pictures = remember { listOf("") + avatars(c).map { it.path } }
+        LazyVerticalGrid(GridCells.Fixed(4), Modifier.fillMaxSize().background(theme.container),
+            contentPadding = PaddingValues(73.dp, 5.dp, 72.dp, 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             items(pictures.size) { i ->
                 val path = pictures[i]
-                var focused by remember { mutableStateOf(false) }
                 val image = remember(path) { if (path.isEmpty()) null else thumbnail(path) }
-                Box(Modifier.aspectRatio(1f).onFocusChanged { focused = it.isFocused }
-                    .clip(if (focused) RoundedCornerShape(24.dp) else CircleShape).background(theme.container)
-                    .border(if (focused || path == Accounts.picture) 4.dp else 0.dp,
-                        if (focused || path == Accounts.picture) theme.content else Color.Transparent,
-                        if (focused) RoundedCornerShape(24.dp) else CircleShape)
-                    .clickable { Accounts.setPicture(path) }, Alignment.Center) {
-                    if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else Image(painterResource(R.drawable.ic_person), "Default", Modifier.size(48.dp))
+                Avatar(image, theme, if (i == 0) Modifier.focusRequester(first) else Modifier) {
+                    Accounts.setPicture(path); picking = false
                 }
             }
         }
+        return
+    }
+    var name by remember { mutableStateOf(Accounts.name) }
+    var typing by remember { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val latest by rememberUpdatedState(name)
+    fun save() { Accounts.rename(latest.trim().ifEmpty { "Aether" }) }
+    DisposableEffect(Unit) { onDispose { save() } }
+    Box(Modifier.fillMaxSize().background(theme.container)) {
+        Avatar(Accounts.photo(), theme, Modifier.offset(380.dp, 170.dp).size(200.dp).focusRequester(first)) { picking = true }
+        BasicTextField(name, { name = it.take(14) },
+            Modifier.offset(380.dp, 405.dp).size(200.dp, 50.dp).onFocusChanged { typing = it.isFocused }
+                .onPreviewKeyEvent {
+                    if (it.key != Key.DirectionUp) false
+                    else { if (it.type == KeyEventType.KeyDown) focus.moveFocus(FocusDirection.Up); true }
+                }
+                .background(theme.content, RoundedCornerShape(25.dp))
+                .border(if (typing) 4.dp else 0.dp, if (typing) Color.White else Color.Transparent, RoundedCornerShape(25.dp))
+                .padding(12.dp, 8.dp),
+            textStyle = TextStyle(theme.container, 26.sp, FontWeight.Bold, textAlign = TextAlign.Center),
+            singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { save(); done() }))
+    }
+}
+
+@Composable
+private fun Avatar(image: ImageBitmap?, theme: Theme, modifier: Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val corner by animateDpAsState(if (focused) 56.dp else 100.dp, spring(0.55f), label = "corner")
+    Box(modifier.aspectRatio(1f).onFocusChanged { focused = it.isFocused }.clip(RoundedCornerShape(corner))
+        .background(theme.content).border(if (focused) 6.dp else 0.dp,
+            if (focused) Color.White else Color.Transparent, RoundedCornerShape(corner))
+        .clickable(onClick = onClick), Alignment.Center) {
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else BasicText(Accounts.name.take(1).uppercase(), style = TextStyle(theme.container, 72.sp, FontWeight.Bold))
     }
 }

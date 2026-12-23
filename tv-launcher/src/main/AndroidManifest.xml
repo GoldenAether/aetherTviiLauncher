@@ -9,7 +9,7 @@
         <intent><action android:name="org.adw.launcher.THEMES"/></intent>
         <intent><action android:name="com.novalauncher.THEME"/></intent>
     </queries>
-    <application android:label="Material You TV" android:theme="@android:style/Theme.Material.NoActionBar">
+    <application android:label="aetherTVii" android:icon="@mipmap/ic_launcher" android:banner="@drawable/banner" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTask" android:screenOrientation="landscape">
             <intent-filter>

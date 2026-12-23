@@ -21,6 +21,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -73,7 +76,7 @@ private fun Card(pitch: Int, high: Int, colors: List<Color>, first: Boolean, las
         .clickable(remember { MutableInteractionSource() }, null, onClick = onClick)
         .drawBehind {
             val d = 1.dp.toPx()
-            val shape = Cfg["shape","Slanted"]
+            val shape = "Slanted"
             val k = if (shape == "Slanted") 28 * d else 0f
             val gap = if (shape == "Slanted") 0f else 5 * d
             val g = side * d * f
@@ -145,6 +148,8 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
     val high = when (Cfg["size","Medium"]) { "Small" -> 175; "Large" -> 260; else -> 219 }
     val clock = Cfg["clock","Right"]
     val favs = remember(apps) { pickFavorites(apps) }
+    var opening by remember { mutableStateOf<Opening?>(null) }
+    val start: (Opening) -> Unit = { if (opening == null) opening = it }
     val dockAt = remember { mutableIntStateOf(-1) }
     val drawerAt = remember { mutableIntStateOf(-1) }
     val dockFocus = remember { FocusRequester() }
@@ -157,7 +162,7 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
         runCatching { (if (drawer) drawerFocus else if (wasDrawer) allFocus else dockFocus).requestFocus() }
         wasDrawer = drawer
     }
-    val dockTop by animateDpAsState(if (drawer) 0.dp else if (Cfg["dock","Bottom"] == "Raised") (510 - high).dp else (540 - high).dp, spring(0.8f, 300f), label = "dock")
+    val dockTop by animateDpAsState(if (drawer) 0.dp else (540 - high).dp, spring(0.8f, 300f), label = "dock")
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF5B7095), Color(0xFFD89A55), Color(0xFF2A2018))))) {
         theme.wallpaper?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
@@ -189,16 +194,43 @@ private fun Content(apps: List<App>, theme: Theme, screen: Screen, go: (Screen) 
                 Image(painterResource(R.drawable.apps), "All apps", Modifier.size(104.dp), colorFilter = ColorFilter.tint(theme.content))
             }
         }
-        CardRow(favs, theme, h, 70, 24 * grow, 61 * grow, 0, dockFocus, false, open,
+        CardRow(favs, theme, h, 70, 24 * grow, 61 * grow, 0, dockFocus, false, start,
             Modifier.offset(y = y).fillMaxWidth().height((h + 70).dp), dockAt)
-        if (drawer) CardRow(apps, theme, h, 38, 20, 25, 26, drawerFocus, true, open,
+        if (drawer) CardRow(apps, theme, h, 38, 20, 25, 26, drawerFocus, true, start,
             Modifier.offset(y = (h + 13).dp).fillMaxWidth().height((h + 76).dp), drawerAt)
+        opening?.let { Expand(it, theme, open) { opening = null } }
+    }
+}
+
+private class Opening(val app: App, val colors: List<Color>, val x: Float, val y: Float, val h: Float)
+
+/** The clicked card springs out to fill the screen, then the app opens. */
+@Composable
+private fun Expand(o: Opening, theme: Theme, open: (App) -> Unit, done: () -> Unit) {
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(o) {
+        t.animateTo(1f, spring(0.75f, 220f))
+        open(o.app)
+        delay(1200)
+        done()
+    }
+    fun mix(a: Float, b: Float) = a + (b - a) * t.value
+    Box(Modifier.fillMaxSize().drawBehind {
+        val d = 1.dp.toPx()
+        val path = rounded(listOf(
+            Offset(mix(o.x + 28, 0f) * d, mix(o.y, 0f) * d), Offset(mix(o.x + 163, 960f) * d, mix(o.y, 0f) * d),
+            Offset(mix(o.x + 135, 960f) * d, mix(o.y + o.h, 540f) * d), Offset(mix(o.x, 0f) * d, mix(o.y + o.h, 540f) * d)),
+            (30 * (1 - t.value)).coerceAtLeast(0.1f) * d)
+        if (o.colors.size == 1) drawPath(path, o.colors[0]) else drawPath(path, Brush.linearGradient(o.colors))
+    }) {
+        Box(Modifier.offset((mix(o.x + 81.5f, 480f) - 90).dp, (mix(o.y + o.h / 2, 270f) - 60).dp).size(180.dp, 120.dp),
+            Alignment.Center) { Logo(o.app, theme.content) }
     }
 }
 
 @Composable
 private fun CardRow(list: List<App>, theme: Theme, h: Int, rest: Int, side: Int, up: Int, down: Int,
-                    first: FocusRequester, ends: Boolean, open: (App) -> Unit, modifier: Modifier,
+                    first: FocusRequester, ends: Boolean, open: (Opening) -> Unit, modifier: Modifier,
                     focus: MutableIntState) {
     val state = rememberLazyListState()
     var has by remember { mutableStateOf(false) }
@@ -217,10 +249,13 @@ private fun CardRow(list: List<App>, theme: Theme, h: Int, rest: Int, side: Int,
     LazyRow(modifier.onFocusChanged { has = it.hasFocus }, state,
         PaddingValues(start = 4.dp, end = if (ends) 30.dp else 146.dp)) {
         itemsIndexed(list) { i, app ->
-            Card(135, h, if (themed) listOf(theme.accents[i % 3]) else app.colors, i == 0, ends && i == list.lastIndex, rest, side, up, down,
-                Modifier.focusRequester(refs[i]).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+            var spot by remember { mutableStateOf(Offset.Zero) }
+            val d = LocalDensity.current.density
+            val colors = if (themed) listOf(theme.accents[i % 3]) else app.colors
+            Card(135, h, colors, i == 0, ends && i == list.lastIndex, rest, side, up, down,
+                Modifier.onGloballyPositioned { spot = it.positionInRoot() }.focusRequester(refs[i]).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
                     .onFocusChanged { if (it.isFocused) { Remote.app = app; at = i; focus.intValue = i }
-                    else if (focus.intValue == i) focus.intValue = -1 }, { open(app) },
+                    else if (focus.intValue == i) focus.intValue = -1 }, { open(Opening(app, colors, spot.x / d, spot.y / d + rest, h.toFloat())) },
                 squeezeLeft = focus.intValue >= 0 && focus.intValue == i - 1,
                 squeezeRight = focus.intValue == i + 1) { Logo(app, theme.content) }
         }
@@ -236,15 +271,7 @@ private fun Clock(theme: Theme, modifier: Modifier, align: Alignment.Horizontal)
     if (style == "Cookie") {
         // Scalloped shape with stacked digits, like the Google clock widget.
         Box(modifier.offset(y = 88.dp).size(220.dp).drawBehind {
-            val path = Path()
-            for (n in 0..360) {
-                val t = Math.toRadians(n.toDouble())
-                val r = size.minDimension / 2 * (0.95 + 0.05 * kotlin.math.cos(12 * t))
-                val x = center.x + (r * kotlin.math.cos(t)).toFloat()
-                val y = center.y + (r * kotlin.math.sin(t)).toFloat()
-                if (n == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            drawPath(path, theme.content)
+            cookie(theme.content)
         }, Alignment.Center) {
             BasicText(fmt("hh") + "\n" + fmt("mm"), style = text(ink, 76).copy(lineHeight = 74.sp))
         }
@@ -258,4 +285,17 @@ private fun Clock(theme: Theme, modifier: Modifier, align: Alignment.Horizontal)
         BasicText(fmt("MMMM d, yyyy"), style = text(ink, 24))
         BasicText(fmt("h:mma"), Modifier.offset(y = (-6).dp), style = text(ink, 100))
     }
+}
+
+/** The scalloped clock shape. */
+fun DrawScope.cookie(color: Color) {
+    val path = Path()
+    for (n in 0..360) {
+        val t = Math.toRadians(n.toDouble())
+        val r = size.minDimension / 2 * (0.95 + 0.05 * kotlin.math.cos(12 * t))
+        val x = center.x + (r * kotlin.math.cos(t)).toFloat()
+        val y = center.y + (r * kotlin.math.sin(t)).toFloat()
+        if (n == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    drawPath(path, color)
 }
