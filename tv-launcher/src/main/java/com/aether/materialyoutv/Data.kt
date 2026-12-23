@@ -156,5 +156,7 @@ private fun inputs(c: Context, theme: Theme): List<App> = runCatching {
 }.getOrDefault(emptyList())
 
 fun openApp(c: Context, intent: Intent) {
-    runCatching { if (intent.hasExtra("inputType")) c.startService(intent) else c.startActivity(intent) }
+    runCatching { if (intent.hasExtra("inputType")) c.startService(intent) // Crossfade from the expanded card into the app.
+        else c.startActivity(intent, android.app.ActivityOptions
+            .makeCustomAnimation(c, android.R.anim.fade_in, android.R.anim.fade_out).toBundle()) }
 }
